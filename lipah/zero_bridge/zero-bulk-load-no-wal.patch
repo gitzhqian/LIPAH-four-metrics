@@ -1,0 +1,187 @@
+diff --git a/src/sm/sm.cpp b/src/sm/sm.cpp
+--- a/src/sm/sm.cpp
++++ b/src/sm/sm.cpp
+@@ -88,6 +88,11 @@
+             //controlled by AutoTurnOffLogging:
+ bool        smlevel_0::lock_caching_default = true;
+ bool        smlevel_0::logging_enabled = true;
++
++extern "C" bool zero_native_bulk_load_no_wal() noexcept
++{
++    return !smlevel_0::logging_enabled;
++}
+ bool        smlevel_0::do_prefetch = false;
+ bool        smlevel_0::statistics_enabled = true;
+
+@@ -219,6 +224,15 @@
+      */
+     shutting_down = false;
+     shutdown_clean = _options.get_bool_option("sm_shutdown_clean", false);
++    logging_enabled = _options.get_bool_option("sm_logging", true);
++    if (!logging_enabled &&
++            (!_options.get_bool_option("sm_format", false) || !shutdown_clean ||
++             !_options.get_bool_option("sm_truncate_log", false) ||
++             _options.get_bool_option("sm_cleaner_decoupled", false) ||
++             _options.get_bool_option("sm_archiving", false))) {
++        W_FATAL_MSG(eINTERNAL, << "No-WAL bulk load requires a fresh database, "
++                    "the buffer-based cleaner, and clean shutdown with log truncation");
++    }
+     // if (_options.get_bool_option("sm_format", false)) {
+     //     shutdown_clean = true;
+     // }
+@@ -460,18 +474,22 @@
+     //     }
+     // }
+
+-    // create new, empty partition on log
+-    W_DO(log->truncate());
+-    // CS TODO: little hack -- empty log causes file not found in archiveUntilLSN
+-    Logger::log_sys<comment_log>("o hi there");
+-    W_DO(log->flush_all());
+-
+-    // generate an empty log archive run to cover the new durable LSN
+-    if(logArchiver) {
+-        unsigned replFactor =
+-            _options.get_int_option("sm_archiver_replication_factor", 1);
+-        logArchiver->archiveUntilLSN(log->durable_lsn());
+-        logArchiver->getIndex()->deleteRuns(replFactor);
++    // A no-WAL load has only lifecycle records. Keep the small initial
++    // partition and publish a checkpoint after syncing the data volume.
++    if (logging_enabled) {
++        // create new, empty partition on log
++        W_DO(log->truncate());
++        // CS TODO: little hack -- empty log causes file not found in archiveUntilLSN
++        Logger::log_sys<comment_log>("o hi there");
++        W_DO(log->flush_all());
++
++        // generate an empty log archive run to cover the new durable LSN
++        if(logArchiver) {
++            unsigned replFactor =
++                _options.get_int_option("sm_archiver_replication_factor", 1);
++            logArchiver->archiveUntilLSN(log->durable_lsn());
++            logArchiver->getIndex()->deleteRuns(replFactor);
++        }
+     }
+
+     // The clean-shutdown caller has written and synced all pages. The
+diff --git a/src/sm/xct_logger.h b/src/sm/xct_logger.h
+--- a/src/sm/xct_logger.h
++++ b/src/sm/xct_logger.h
+@@ -1,6 +1,8 @@
+ #ifndef XCT_LOGGER_H
+ #define XCT_LOGGER_H
+
++#include <atomic>
++#include <limits>
+ #include "sm.h"
+ #include "xct.h"
+ #include "btree_page_h.h"
+@@ -58,7 +60,12 @@
+     {
+         xct_t* xd = smthread_t::xct();
+         bool should_log = smlevel_0::log && smlevel_0::logging_enabled && xd;
+-        if (!should_log)  { return lsn_t::null; }
++        if (!should_log) {
++            if (smlevel_0::logging_enabled || !xd) { return lsn_t::null; }
++            const auto version = next_bulk_page_version();
++            p->update_page_lsn(version);
++            return version;
++        }
+
+         if (_should_apply_img_compression(Logrec::TYPE, p)) {
+             // log this page image as an SX to keep it out of the xct undo chain
+@@ -116,7 +123,13 @@
+     {
+         xct_t* xd = smthread_t::xct();
+         bool should_log = smlevel_0::log && smlevel_0::logging_enabled && xd;
+-        if (!should_log)  { return lsn_t::null; }
++        if (!should_log) {
++            if (smlevel_0::logging_enabled || !xd) { return lsn_t::null; }
++            const auto version = next_bulk_page_version();
++            p->update_page_lsn(version);
++            p2->update_page_lsn(version);
++            return version;
++        }
+
+         logrec_t* logrec = _get_logbuf(xd);
+         new (logrec) Logrec;
+@@ -216,6 +229,16 @@
+         return false;
+     }
+
++    // Partition zero is below real WAL partitions. The buffer cleaner still
++    // uses these versions to distinguish dirty pages and concurrent updates.
++    static lsn_t next_bulk_page_version()
++    {
++        static std::atomic<uint64_t> next{2};
++        auto version = next.fetch_add(1, std::memory_order_relaxed);
++        w_assert0(version < std::numeric_limits<uint32_t>::max());
++        return lsn_t(0, static_cast<uint32_t>(version));
++    }
++
+     static logrec_t* _get_logbuf(xct_t* xd)
+     {
+         if (xd->is_piggy_backed_single_log_sys_xct()) {
+diff --git a/src/sm/bf_tree_cleaner.cpp b/src/sm/bf_tree_cleaner.cpp
+--- a/src/sm/bf_tree_cleaner.cpp
++++ b/src/sm/bf_tree_cleaner.cpp
+@@ -105,7 +105,7 @@
+
+     for (size_t i = 0; i < count; i++) {
+         PageID pid = _workspace[i].pid;
+-        Logger::log_sys<page_write_log>(pid, _clean_lsn, 1);
++        if (smlevel_0::logging_enabled) { Logger::log_sys<page_write_log>(pid, _clean_lsn, 1); }
+         mark_pages_clean(i, i+1);
+     }
+ }
+@@ -202,7 +202,7 @@
+     for (auto k : clusters) {
+         w_assert1(k > i);
+         PageID pid = _workspace[i].pid;
+-        Logger::log_sys<page_write_log>(pid, _clean_lsn, k-i);
++        if (smlevel_0::logging_enabled) { Logger::log_sys<page_write_log>(pid, _clean_lsn, k-i); }
+         mark_pages_clean(i, k);
+         i = k;
+     }
+diff --git a/src/sm/page_evictioner.cpp b/src/sm/page_evictioner.cpp
+--- a/src/sm/page_evictioner.cpp
++++ b/src/sm/page_evictioner.cpp
+@@ -100,7 +100,7 @@
+     // bool media_failure = _bufferpool->is_media_failure() && !cb._check_recovery;
+     lsn_t page_lsn = cb.get_page_lsn();
+     bool media_failure = _bufferpool->is_media_failure(cb._pid);
+-    if (_no_db_mode || _write_elision || cb.is_dirty() || media_failure) {
++    if (smlevel_0::logging_enabled && (_no_db_mode || _write_elision || cb.is_dirty() || media_failure)) {
+         // CS TODO: apparently page LSN can be null for unallocated pages
+         // (i.e., "holes" in extents)
+         if (!page_lsn.is_null()) {
+@@ -142,7 +142,7 @@
+ void page_evictioner_base::flush_dirty_page(const bf_tree_cb_t& cb)
+ {
+     // WAL rule
+-    W_COERCE(smlevel_0::log->flush(cb.get_page_lsn()));
++    if (smlevel_0::logging_enabled) { W_COERCE(smlevel_0::log->flush(cb.get_page_lsn())); }
+
+     // Straight-forward write -- no need to do it asynchronously or worry about
+     // any race conditions. We hold EX latch and the entry hasn't been removed
+@@ -151,6 +151,7 @@
+     // CB pin count is -1, which means it must try the fix again.
+     generic_page* page = _bufferpool->get_page(&cb);
+     W_COERCE(smlevel_0::vol->write_page(cb._pid, page));
++    if (!smlevel_0::logging_enabled) { return; } // Clean shutdown syncs the volume.
+     smlevel_0::vol->sync();
+
+     // Log the write operation so that log analysis sees the page as clean.
+diff --git a/src/sm/zero_frame_use.h b/src/sm/zero_frame_use.h
+--- a/src/sm/zero_frame_use.h
++++ b/src/sm/zero_frame_use.h
+@@ -4,6 +4,9 @@
+ #include <cstdint>
+
+ #define ZERO_FRAME_USE_COLD_START 1
++#define ZERO_BULK_LOAD_WAL 1
++
++extern "C" bool zero_native_bulk_load_no_wal() noexcept;
+
+ // Begin and end the window with workload threads quiescent.
+ bool zero_native_frame_use_start();

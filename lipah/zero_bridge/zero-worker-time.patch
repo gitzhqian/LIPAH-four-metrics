@@ -1,0 +1,407 @@
+diff --git a/src/sm/bf_tree.cpp b/src/sm/bf_tree.cpp
+index e8a6af8..0a18a9f 100644
+--- a/src/sm/bf_tree.cpp
++++ b/src/sm/bf_tree.cpp
+@@ -45,8 +45,22 @@ thread_local unsigned bf_tree_m::_fix_cnt = 0;
+ thread_local unsigned bf_tree_m::_hit_cnt = 0;
+ thread_local SprIterator bf_tree_m::_localSprIter;
+
+ namespace pt = zero_pid_profile;
++namespace wt = zero_worker_time;
++
++std::atomic<bool> wt::enabled{false};
++thread_local uint32_t wt::active_categories = 0;
++
++void zero_native_worker_time_set_enabled(bool enable) noexcept
++{
++    wt::enabled.store(enable, std::memory_order_relaxed);
++}
++
++void wt::emit(bool begin, Category category) noexcept
++{
++    pt::emit(begin ? pt::worker_time_begin : pt::worker_time_end, 0, 0, category);
++}
+
+ std::atomic<ZeroPidProfileCallback> pt::active_callback{nullptr};
+ thread_local pt::LatchTrace* pt::active_latch_trace = nullptr;
+ namespace {
+@@ -558,13 +572,14 @@ w_rc_t bf_tree_m::_grab_free_block(bf_idx& ret, PageID requested_pid)
+                 break;
+             }
+         } // exit the scope to do the following out of the critical section
+
+-        pt::WaitTrace no_free(pt::no_free_frame, requested_pid, 0);
++        pt::WaitTrace no_free(pt::no_free_frame, requested_pid, 0, false);
+         // no free frames -> warmup is done
+         set_warmup_done();
+
+         // no more free pages -- invoke eviction
++        wt::Scope wait_for_frame(wt::wait);
+         if (_async_eviction) {
+             // this will block until we get a notification that a frame was evicted
+             _evictioner->wakeup(true);
+         }
+@@ -660,8 +675,9 @@ void bf_tree_m::recover_if_needed(bf_tree_cb_t& cb, generic_page* page, bool onl
+         p.fix_nonbufferpool_page(page);
+         constexpr bool use_archive = true;
+         // CS TODO: this is required to replay a btree_split correctly
+         page->pid = pid;
++        wt::Scope replay(wt::wait);
+         _localSprIter.open(pid, page->lsn, expected_lsn, use_archive);
+         _localSprIter.apply(p);
+         w_assert0(page->lsn >= expected_lsn);
+     }
+@@ -744,8 +760,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+ {
+     stopwatch_t timer;
+
+     if (is_swizzled_pointer(pid)) {
++        wt::Scope translation(wt::translation);
+         w_assert1(!virgin_page);
+         // Swizzled pointer traversal only valid with latch coupling (i.e.,
+         // parent must also have been fixed)
+         w_assert1(parent);
+@@ -773,14 +790,14 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+         w_assert1(cb.is_in_use());
+         w_assert1(cb._swizzled);
+         w_assert1(cb._pid == _buffer[idx].pid);
+
++        page = &(_buffer[idx]);
++        translation.finish();
+         cb.inc_ref_count();
+         _evictioner->ref(idx);
+         if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+
+-        page = &(_buffer[idx]);
+-
+         INC_TSTAT(bf_fix_cnt);
+         INC_TSTAT(bf_hit_cnt);
+         _fix_cnt++;
+         _hit_cnt++;
+@@ -812,17 +829,20 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+         bf_idx_pair p;
+         bf_idx idx = 0;
+         auto path = pt::hash_hit;
+         trace.probe();
+-        if (_hashtable->lookup(pid, p)) {
+-            idx = p.first;
+-            if (parent && p.second != parent - _buffer) {
+-                // need to update parent pointer
+-                p.second = parent - _buffer;
+-                _hashtable->update(pid, p);
+-                INC_TSTAT(bf_fix_adjusted_parent);
++        {
++            wt::Scope jump(wt::jump);
++            if (_hashtable->lookup(pid, p)) {
++                idx = p.first;
+             }
+         }
++        if (idx != 0 && parent && p.second != parent - _buffer) {
++            // need to update parent pointer
++            p.second = parent - _buffer;
++            _hashtable->update(pid, p);
++            INC_TSTAT(bf_fix_adjusted_parent);
++        }
+
+         // The result of calling this function determines if we'll behave
+         // in normal mode or in failure mode below, and it does that in an
+         // atomic way, i.e., we can't switch from one mode to another in
+@@ -896,9 +916,10 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+                 }
+
+                 bool from_backup = media_failure && !do_recovery;
+                 path = pt::read_miss;
+-                W_DO(pt::timed(pt::disk_read, pid, idx, [&] { return _read_page(pid, cb, from_backup); }));
++                W_DO(pt::timed(pt::disk_read, pid, idx,
++                        [&] { return _read_page(pid, cb, from_backup); }, false));
+                 cb.init(pid, page->lsn);
+                 if (from_backup) { cb.pin_for_restore(); }
+             }
+             else {
+@@ -949,8 +970,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             }
+
+             // Grab latch in the mode requested by user (or in EX if we might
+             // have to recover this page)
++            wt::Scope translation(wt::translation);
+             latch_mode_t temp_mode = cb._check_recovery ? LATCH_EX : mode;
+             W_DO(pt::timed_latch(pid, idx, [&] {
+                 return cb.latch().latch_acquire(temp_mode, conditional ?
+                         timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
+@@ -975,15 +997,15 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+                 continue;
+             }
+
+             w_assert1(_is_active_idx(idx));
++            page = &(_buffer[idx]);
++            translation.finish();
+             cb.inc_ref_count();
+             if (mode == LATCH_EX) {
+                 cb.inc_ref_count_ex();
+             }
+
+-            page = &(_buffer[idx]);
+-
+             w_assert1(cb.latch().held_by_me());
+             w_assert1(!do_recovery || !cb.is_pinned_for_restore());
+             w_assert1(!cb._check_recovery || cb.latch().is_mine());
+             DBG(<< "Fixed page " << pid << " (hit) to frame " << idx);
+@@ -1003,9 +1025,10 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+         if (do_recovery) {
+             const bool only_if_dirty = !nodb_used_restore;
+             if (virgin_page) { cb.set_check_recovery(false); }
+             else if (cb._check_recovery && smlevel_0::recovery) {
+-                pt::timed(pt::recovery, pid, idx, [&] { recover_if_needed(cb, page, only_if_dirty); });
++                pt::timed(pt::recovery, pid, idx,
++                        [&] { recover_if_needed(cb, page, only_if_dirty); }, false);
+             }
+         }
+         w_assert1(cb._pin_cnt >= 0);
+
+@@ -1074,10 +1097,13 @@ rc_t bf_tree_m::_read_page(PageID pid, bf_tree_cb_t& cb, bool from_backup)
+     w_assert1(cb.latch().is_mine());
+     auto page = get_page(&cb);
+
+     rc_t rc = RCOK;
+-    if (from_backup) { smlevel_0::vol->read_backup(pid, 1, page); }
+-    else { rc = smlevel_0::vol->read_page(pid, page); }
++    {
++        wt::Scope io(wt::wait);
++        if (from_backup) { smlevel_0::vol->read_backup(pid, 1, page); }
++        else { rc = smlevel_0::vol->read_page(pid, page); }
++    }
+     mark_pid_read(get_idx(&cb), 0);
+     if (rc.is_error()) {
+         _hashtable->remove(pid);
+         cb.latch().latch_release();
+@@ -1530,21 +1556,23 @@ bf_idx bf_tree_m::get_root_page_idx(StoreID store) {
+ ///////////////////////////////////   Page fix/unfix BEGIN         ///////////////////////////////////
+
+ w_rc_t bf_tree_m::refix_direct (generic_page*& page, bf_idx
+                                        idx, latch_mode_t mode, bool conditional) {
++    wt::Scope translation(wt::translation);
+     bf_tree_cb_t &cb = get_cb(idx);
+     pt::FixTrace trace(cb._pid, idx);
+     W_DO(pt::timed_latch(cb._pid, idx, [&] {
+         return cb.latch().latch_acquire(mode, conditional ?
+                 timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
+     }));
+     w_assert1(cb._pin_cnt > 0);
++    page = &(_buffer[idx]);
++    translation.finish();
+     // cb.pin();
+     DBG(<< "Refix direct of " << idx << " set pin cnt to " << cb._pin_cnt);
+     cb.inc_ref_count();
+     _evictioner->ref(idx);
+     if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+-    page = &(_buffer[idx]);
+     trace.succeed(pt::refix, idx);
+     return RCOK;
+ }
+
+@@ -1563,20 +1591,27 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
+                                    bool virgin)
+ {
+     w_assert1(store != 0);
+
+-    bf_idx idx = _root_pages[store];
++    bf_idx idx;
++    {
++        wt::Scope translation(wt::translation);
++        idx = _root_pages[store];
++    }
+     if (!_is_valid_idx(idx)) {
+         // Load root page
+         PageID root_pid = smlevel_0::vol->get_store_root(store);
+         pt::FixTrace trace(root_pid);
+         W_DO(fix(NULL, page, root_pid, mode, conditional, virgin, false, true, lsn_t::null, &trace));
+
+         bf_idx_pair p;
+         trace.probe();
+-        bool found = _hashtable->lookup(root_pid, p);
+-        w_assert0(found);
+-        idx = p.first;
++        {
++            wt::Scope jump(wt::jump);
++            bool found = _hashtable->lookup(root_pid, p);
++            w_assert0(found);
++            idx = p.first;
++        }
+
+         w_assert1(!get_cb(idx)._check_recovery);
+
+         // if (_enable_swizzling) {
+@@ -1593,15 +1628,17 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
+         // }
+     }
+     else {
+         // Pointer to root page was swizzled -- direct access to CB
++        wt::Scope translation(wt::translation);
+         auto& cb = get_cb(idx);
+         pt::FixTrace trace(cb._pid, idx);
+         W_DO(pt::timed_latch(cb._pid, idx, [&] {
+             return cb.latch().latch_acquire(mode,
+                     conditional ? timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
+         }));
+         page = &(_buffer[idx]);
++        translation.finish();
+         trace.succeed(pt::cached_root, idx);
+     }
+
+     w_assert1(_is_valid_idx(idx));
+diff --git a/src/sm/zero_pid_profile.h b/src/sm/zero_pid_profile.h
+index 80a4eb7..d01378d 100644
+--- a/src/sm/zero_pid_profile.h
++++ b/src/sm/zero_pid_profile.h
+@@ -4,8 +4,10 @@
+ #include <atomic>
+ #include <chrono>
+ #include <cstdint>
+
++#include "zero_worker_time.h"
++
+ using ZeroPidProfileCallback =
+     void (*)(uint32_t kind, uint32_t store, uint32_t pid, uint32_t frame,
+              uint32_t aux, uint64_t value);
+
+@@ -16,9 +18,10 @@ bool zero_native_pid_profile_catalog(uint32_t store, ZeroPidProfileCallback call
+
+ namespace zero_pid_profile {
+ enum Kind : uint32_t {
+     load = 1, create, evict, remove, start_resident, end_resident, fix,
+-    wait, visit_begin, catalog, fix_begin, visit_end, split, merge, rebalance
++    wait, visit_begin, catalog, fix_begin, visit_end, split, merge, rebalance,
++    worker_time_begin, worker_time_end
+ };
+ enum FixPath : uint32_t {
+     aborted = 0, hash_hit, read_miss, swizzled, cached_root, refix, virgin
+ };
+@@ -79,10 +82,11 @@ private:
+ };
+
+ class WaitTrace {
+ public:
+-    WaitTrace(WaitReason reason, uint32_t pid, uint32_t frame) noexcept
+-        : _reason(reason), _pid(pid), _frame(frame)
++    WaitTrace(WaitReason reason, uint32_t pid, uint32_t frame, bool account_worker = true) noexcept
++        : _reason(reason), _pid(pid), _frame(frame),
++          _worker_time(zero_worker_time::wait, account_worker && reason != allocate_frame)
+     {
+         if (enabled()) { _start = Clock::now(); }
+     }
+
+@@ -90,8 +94,9 @@ public:
+     {
+         if (_start != Clock::time_point()) {
+             const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                 Clock::now() - _start).count();
++            _worker_time.finish();
+             emit(wait, _pid, _frame, _reason, ns);
+         }
+     }
+
+@@ -99,16 +104,18 @@ private:
+     using Clock = std::chrono::steady_clock;
+     WaitReason _reason;
+     uint32_t _pid;
+     uint32_t _frame;
++    zero_worker_time::Scope _worker_time;
+     Clock::time_point _start;
+ };
+
+ template<class Operation>
+-auto timed(WaitReason reason, uint32_t pid, uint32_t frame, Operation operation)
++auto timed(WaitReason reason, uint32_t pid, uint32_t frame, Operation operation,
++           bool account_worker = true)
+     -> decltype(operation())
+ {
+-    WaitTrace trace(reason, pid, frame);
++    WaitTrace trace(reason, pid, frame, account_worker);
+     return operation();
+ }
+
+ class LatchTrace;
+@@ -133,14 +140,16 @@ public:
+         if (_active) { active_latch_trace = _previous; }
+         if (_contended) {
+             const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                 Clock::now() - _start).count();
++            _worker_time.finish();
+             emit(wait, _pid, _frame, _saw_loading ? in_flight_read : frame_latch, ns);
+         }
+     }
+
+     void contend() noexcept
+     {
++        if (!_contended) { _worker_time.start(); }
+         _contended = true;
+         if (_check_loading && !_saw_loading) { _saw_loading = is_loading(_pid, _frame); }
+     }
+
+@@ -153,8 +162,9 @@ private:
+     bool _saw_loading = false;
+     bool _contended = false;
+     LatchTrace* _previous = nullptr;
+     Clock::time_point _start;
++    zero_worker_time::Scope _worker_time{zero_worker_time::wait, false};
+ };
+
+ inline void note_latch_contention() noexcept
+ {
+diff --git a/src/sm/zero_worker_time.h b/src/sm/zero_worker_time.h
+new file mode 100644
+index 0000000..5d77b89
+--- /dev/null
++++ b/src/sm/zero_worker_time.h
+@@ -0,0 +1,51 @@
++#ifndef ZERO_WORKER_TIME_H
++#define ZERO_WORKER_TIME_H
++
++#include <atomic>
++#include <cstdint>
++
++void zero_native_worker_time_set_enabled(bool enable) noexcept;
++
++namespace zero_worker_time {
++enum Category : uint8_t { translation = 0, jump = 1, wait = 2 };
++
++extern std::atomic<bool> enabled;
++extern thread_local uint32_t active_categories;
++void emit(bool begin, Category category) noexcept;
++
++class Scope {
++public:
++    explicit Scope(Category category, bool start_now = true) noexcept : _category(category)
++    {
++        if (start_now) { start(); }
++    }
++
++    Scope(const Scope&) = delete;
++    Scope& operator=(const Scope&) = delete;
++    ~Scope() { finish(); }
++
++    void start() noexcept
++    {
++        if (!enabled.load(std::memory_order_relaxed)) { return; }
++        const uint32_t mask = uint32_t(1) << _category;
++        if (active_categories & mask) { return; }
++        active_categories |= mask;
++        _started = true;
++        emit(true, _category);
++    }
++
++    void finish() noexcept
++    {
++        if (!_started) { return; }
++        _started = false;
++        active_categories &= ~(uint32_t(1) << _category);
++        emit(false, _category);
++    }
++
++private:
++    Category _category;
++    bool _started = false;
++};
++}
++
++#endif

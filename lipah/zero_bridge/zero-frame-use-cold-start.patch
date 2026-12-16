@@ -1,0 +1,101 @@
+diff --git a/src/sm/bf_tree.cpp b/src/sm/bf_tree.cpp
+index 05f25f6..9907512 100644
+--- a/src/sm/bf_tree.cpp
++++ b/src/sm/bf_tree.cpp
+@@ -69,11 +69,10 @@ void record_frame_occupation(const bf_tree_m* pool, bf_idx idx)
+             count.store(previous + 1, std::memory_order_relaxed);
+         }
+     }
+ }
+-}
+-
+-bool zero_native_frame_use_start()
++bool start_frame_use_profile(bool include_residents, uint64_t& frames_total,
++                             uint64_t& resident_at_start)
+ {
+     auto* pool = smlevel_0::bf;
+     if (!pool || active_frame_use_profile.load(std::memory_order_acquire)) {
+         return false;
+@@ -85,15 +84,32 @@ bool zero_native_frame_use_start()
+         frame_use_profile = new FrameUseProfile(*pool);
+     }
+
+     // Frame 0 is reserved by Zero and is not part of the usable pool.
++    frames_total = pool->get_block_cnt() - 1;
++    resident_at_start = 0;
+     for (bf_idx idx = 1; idx < pool->get_block_cnt(); ++idx) {
+-        frame_use_profile->counts[idx].store(pool->get_cb(idx).is_in_use() ? 1 : 0,
++        const bool occupied = pool->get_cb(idx).is_in_use();
++        resident_at_start += occupied;
++        frame_use_profile->counts[idx].store(include_residents && occupied ? 1 : 0,
+                                             std::memory_order_relaxed);
+     }
+     active_frame_use_profile.store(frame_use_profile, std::memory_order_release);
+     return true;
+ }
++}
++
++bool zero_native_frame_use_start()
++{
++    uint64_t frames_total;
++    uint64_t resident_at_start;
++    return start_frame_use_profile(true, frames_total, resident_at_start);
++}
++
++bool zero_native_frame_use_start_cold(uint64_t& frames_total, uint64_t& resident_at_start)
++{
++    return start_frame_use_profile(false, frames_total, resident_at_start);
++}
+
+ bool zero_native_frame_use_read(uint64_t& unused, uint64_t& used_once,
+                                 uint64_t& reused)
+ {
+diff --git a/src/sm/zero_frame_use.h b/src/sm/zero_frame_use.h
+index 7074b31..e002662 100644
+--- a/src/sm/zero_frame_use.h
++++ b/src/sm/zero_frame_use.h
+@@ -2,10 +2,14 @@
+ #define ZERO_FRAME_USE_H
+
+ #include <cstdint>
+
++#define ZERO_FRAME_USE_COLD_START 1
++
+ // Begin and end the window with workload threads quiescent.
+ bool zero_native_frame_use_start();
++// Report current residents separately and count admissions only after this call.
++bool zero_native_frame_use_start_cold(uint64_t& frames_total, uint64_t& resident_at_start);
+ bool zero_native_frame_use_read(uint64_t& unused, uint64_t& used_once,
+                                 uint64_t& reused);
+
+ #endif
+diff --git a/src/sm/sm.cpp b/src/sm/sm.cpp
+index d8de292..4302b73 100644
+--- a/src/sm/sm.cpp
++++ b/src/sm/sm.cpp
+@@ -379,5 +379,8 @@ ss_m::_destruct_once()
+         smthread_t::check_actual_pin_count(0);
+
+-        if (truncate) { W_COERCE(_truncate_log()); }
++        if (truncate) {
++            vol->sync();
++            W_COERCE(_truncate_log());
++        }
+         else { chkpt->take(); }
+
+@@ -471,6 +474,13 @@ rc_t ss_m::_truncate_log()
+     }
+
+-    // this should be an "empty" checkpoint
+-    chkpt->take();
++    // The clean-shutdown caller has written and synced all pages. The
++    // recovery table may still describe pages written by dirty eviction,
++    // so serialize an empty checkpoint instead of carrying that table
++    // into the next restart after the old log is gone.
++    chkpt_t empty;
++    empty.init();
++    empty.set_highest_tid(xct_t::youngest_tid());
++    empty.set_last_scan_start(log->curr_lsn());
++    chkpt->take(&empty);
+
+     log->get_storage()->delete_old_partitions();

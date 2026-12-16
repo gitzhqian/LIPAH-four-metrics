@@ -1,0 +1,19 @@
+/target
+
+# DuckDB related files for traces
+*.db
+*.db.wal
+
+/results
+/Result-*
+
+/fbt_*
+/tpcc_*
+/test_bp_direct_*
+/test_bp_clock_direct_*
+/test_pt_direct_*
+
+*.txt
+
+*.data
+*.data.old

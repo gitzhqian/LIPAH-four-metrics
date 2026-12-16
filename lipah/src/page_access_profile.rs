@@ -1,0 +1,796 @@
+//! Four bounded buffer management metrics shared by TPC-C and YCSB.
+use crate::bp::mem_pool_trait::PageKey;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct PageId {
+    pub store: u32,
+    pub pid: u32,
+}
+
+impl PageId {
+    #[inline]
+    pub fn native(key: PageKey) -> Self {
+        Self {
+            store: (u32::from(key.c_key.db_id()) << 16) | u32::from(key.c_key.c_id()),
+            pid: key.page_id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Life {
+    Load,
+    Create,
+    Evict,
+    Remove,
+    Move,
+    SwapMove,
+    Start,
+    End,
+}
+
+#[derive(Clone, Copy)]
+pub enum Jump {
+    Indirect,
+    Hint,
+    Predict,
+}
+
+#[derive(Clone, Copy)]
+pub enum Wait {
+    Lock,
+    ReadIo,
+    InFlight,
+    FreeFrame,
+    Version,
+    Writeback,
+    RetryBackoff,
+}
+
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+pub enum Phase {
+    AllocInit,
+    MappingInsert,
+    ReferenceInit,
+    LoadMove,
+    Translation,
+    ReferenceValidate,
+    ReferenceUpdate,
+    PageMove,
+    MappingRemove,
+    ReferenceRemove,
+    Reclaim,
+    Other,
+    Wait,
+}
+
+#[cfg(not(feature = "pt_page_access"))]
+mod disabled {
+    use super::*;
+
+    pub struct FixScope;
+    pub struct WaitScope;
+    pub struct PhaseScope;
+
+    impl FixScope {
+        #[inline(always)]
+        pub fn finish(self, _: PageId, _: u32) {}
+    }
+    #[inline(always)]
+    pub fn life(_: Life, _: PageId, _: u32, _: u32) {}
+    #[inline(always)]
+    pub fn move_pair(_: PageId, _: u32, _: u32, _: PageId, _: u32, _: u32) {}
+    #[inline(always)]
+    pub fn begin_fix() -> FixScope {
+        FixScope
+    }
+    #[inline(always)]
+    pub fn jump(_: Jump) {}
+    #[inline(always)]
+    pub fn direct_route() {}
+    #[inline(always)]
+    pub fn set_retry_reason(_: Wait) {}
+    #[inline(always)]
+    pub fn take_retry_reason() -> Option<Wait> {
+        None
+    }
+    #[inline(always)]
+    pub fn wait(_: Wait) -> WaitScope {
+        WaitScope
+    }
+    #[inline(always)]
+    pub fn time_phase(_: Phase) -> PhaseScope {
+        PhaseScope
+    }
+}
+
+#[cfg(not(feature = "pt_page_access"))]
+pub use disabled::*;
+
+#[cfg(feature = "pt_page_access")]
+mod enabled {
+    use super::*;
+    use std::{
+        cell::{Cell, RefCell},
+        collections::{HashMap, HashSet},
+        fs::{self, File},
+        io::{self, BufRead, BufReader, Write},
+        path::{Path, PathBuf},
+        sync::{
+            atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+            Arc, Mutex, OnceLock,
+        },
+        time::Instant,
+    };
+    const CYCLES:&str="alloc_init_cycles,mapping_insert_cycles,reference_init_cycles,load_move_cycles,translation_cycles,reference_validate_cycles,reference_update_cycles,page_move_cycles,mapping_remove_cycles,reference_remove_cycles,reclaim_cycles,other_cycles";
+    const PATHS: &str =
+        "path_direct_no_wait,path_direct_wait,path_chasing_no_wait,path_chasing_wait";
+    const RES:&str="residency_never_resident_pids,residency_continuous_pids,residency_single_cycle_pids,residency_multiple_episodes_pids";
+    const N: usize = 21; // 12 phases, 4 paths, unknown, commits, system, user, bug
+    #[derive(Default, Clone, Copy)]
+    struct State {
+        frames: [u64; 2],
+        pages: [u64; 4],
+    }
+    #[derive(Default)]
+    struct LifeData {
+        // Four states plus occupied bit. Sparse chunks avoid allocating through max PID.
+        pages: HashMap<(u32, u32), Box<[u8; 4096]>>,
+        slots: HashMap<u32, Box<[u8; 4096]>>,
+        state: State,
+        points: Vec<State>,
+        invalid: u64,
+    }
+    fn key(p: PageId) -> (u32, u32) {
+        (p.store, p.pid >> 12)
+    }
+    fn off(p: PageId) -> usize {
+        p.pid as usize & 4095
+    }
+    impl LifeData {
+        fn snapshot(&mut self, n: usize) {
+            if n > self.points.len() {
+                self.points.resize(n, self.state)
+            }
+        }
+        fn apply(&mut self, k: Life, id: PageId, f: u32, to: u32, known: bool) {
+            let p = &mut self
+                .pages
+                .entry(key(id))
+                .or_insert_with(|| Box::new([0; 4096]))[off(id)];
+            let old = *p & 3;
+            let live = *p & 4 != 0;
+            let dest = match k {
+                Life::Start | Life::Load | Life::Create if !live => {
+                    *p = 4 | if old == 0 { 1 } else { 3 };
+                    Some(f)
+                }
+                Life::Evict | Life::Remove if live => {
+                    *p = if old == 1 { 2 } else { 3 };
+                    None
+                }
+                Life::Move | Life::SwapMove if live => {
+                    if f != to {
+                        Some(to)
+                    } else {
+                        None
+                    }
+                }
+                Life::End => return,
+                _ => {
+                    self.invalid += 1;
+                    return;
+                }
+            };
+            if known && old != (*p & 3) {
+                self.state.pages[old as usize] -= 1;
+                self.state.pages[(*p & 3) as usize] += 1;
+            }
+            if let Some(frame) = dest {
+                let slot = &mut self
+                    .slots
+                    .entry(frame >> 12)
+                    .or_insert_with(|| Box::new([0; 4096]))[frame as usize & 4095];
+                match *slot {
+                    0 => self.state.frames[0] += 1,
+                    1 => {
+                        self.state.frames[0] -= 1;
+                        self.state.frames[1] += 1
+                    }
+                    _ => {}
+                }
+                *slot = (*slot + 1).min(2);
+            }
+        }
+    }
+    #[derive(Default)]
+    struct Catalog {
+        bits: HashMap<(u32, u32), Box<[u64; 64]>>,
+        stores: HashSet<u32>,
+        len: u64,
+    }
+    impl Catalog {
+        fn contains(&self, p: PageId) -> bool {
+            self.bits
+                .get(&key(p))
+                .is_some_and(|v| v[off(p) / 64] & (1 << (p.pid % 64)) != 0)
+        }
+        fn add(&mut self, p: PageId) -> io::Result<()> {
+            if self.contains(p) {
+                return Err(io::Error::other("duplicate (store,pid)"));
+            }
+            self.stores.insert(p.store);
+            self.bits.entry(key(p)).or_insert_with(|| Box::new([0; 64]))[off(p) / 64] |=
+                1 << (p.pid % 64);
+            self.len += 1;
+            Ok(())
+        }
+        fn read(path: &Path) -> io::Result<Self> {
+            let mut cat = Self::default();
+            let mut lines = BufReader::new(File::open(path)?).lines();
+            if !lines
+                .next()
+                .transpose()?
+                .is_some_and(|l| l.starts_with("store,pid,"))
+            {
+                return Err(io::Error::other("invalid page catalogue"));
+            }
+            for line in lines {
+                let line = line?;
+                let mut cells = line.split(',');
+                let mut id = || {
+                    cells
+                        .next()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or_else(|| io::Error::other("bad page id"))
+                };
+                cat.add(PageId {
+                    store: id()?,
+                    pid: id()?,
+                })?;
+            }
+            if cat.len == 0 {
+                return Err(io::Error::other("empty catalogue"));
+            }
+            Ok(cat)
+        }
+    }
+    type Row = [AtomicU64; N];
+    struct Run {
+        dir: PathBuf,
+        backend: &'static str,
+        space: &'static str,
+        frames: u64,
+        catalog: Catalog,
+        created: Mutex<HashSet<PageId>>,
+        life: Mutex<LifeData>,
+        seconds: u64,
+        step: u64,
+        n: usize,
+        continuous: bool,
+        clock: OnceLock<Instant>,
+        workers: Mutex<Vec<Arc<Vec<Row>>>>,
+        errors: AtomicU64,
+    }
+    static RUN: OnceLock<Run> = OnceLock::new();
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    impl Run {
+        fn window(&self) -> usize {
+            if !self.continuous {
+                return 0;
+            }
+            self.clock.get().map_or(0, |t| {
+                (t.elapsed().as_secs() / self.step).min(self.n as u64) as usize
+            })
+        }
+        fn known(&self, p: PageId) -> bool {
+            self.catalog.contains(p) || self.created.lock().unwrap().contains(&p)
+        }
+    }
+    thread_local! {
+     static LOCAL:std::cell::OnceCell<Arc<Vec<Row>>>=const{std::cell::OnceCell::new()};
+     static STACK:RefCell<Vec<Fix>>=const{RefCell::new(Vec::new())};
+     static PHASE:Cell<Option<(Phase,u64)>>=const{Cell::new(None)};
+    }
+    fn inc(i: usize, v: u64) {
+        let r = RUN.get().unwrap();
+        LOCAL.with(|c| {
+            let a = c.get_or_init(|| {
+                let w = Arc::new(
+                    (0..=r.n)
+                        .map(|_| std::array::from_fn(|_| AtomicU64::new(0)))
+                        .collect::<Vec<Row>>(),
+                );
+                r.workers.lock().unwrap().push(w.clone());
+                w
+            });
+            // One writer per worker. The final reader runs after join.
+            let slot = &a[r.window()][i];
+            slot.store(slot.load(Relaxed) + v, Relaxed);
+        });
+    }
+    pub fn configure(
+        dir: &Path,
+        backend: &'static str,
+        space: &'static str,
+        catalog: &Path,
+        seconds: u64,
+        frames: usize,
+        interval: Option<u64>,
+    ) -> io::Result<()> {
+        let step = interval.unwrap_or(seconds);
+        if frames == 0 || step == 0 || seconds == 0 || seconds % step != 0 || seconds / step > 10000
+        {
+            return Err(io::Error::other("bad frames or window size"));
+        }
+        let catalog = Catalog::read(catalog)?;
+        let mut data = LifeData::default();
+        data.state.pages[0] = catalog.len;
+        fs::create_dir(dir)?;
+        RUN.set(Run {
+            dir: dir.into(),
+            backend,
+            space,
+            frames: frames as u64,
+            catalog,
+            created: Default::default(),
+            life: Mutex::new(data),
+            seconds,
+            step,
+            n: (seconds / step) as usize,
+            continuous: interval.is_some(),
+            clock: OnceLock::new(),
+            workers: Default::default(),
+            errors: AtomicU64::new(0),
+        })
+        .map_err(|_| io::Error::other("already configured"))
+    }
+    pub fn configured() -> bool {
+        RUN.get().is_some()
+    }
+    pub fn collecting_page_details() -> bool {
+        configured()
+    }
+    pub fn start() {
+        ACTIVE.store(configured(), Relaxed)
+    }
+    pub fn stop() {
+        ACTIVE.store(false, Relaxed)
+    }
+    pub fn worker_timing_enabled() -> bool {
+        configured()
+    }
+    fn events(batch: &[(Life, PageId, u32, u32)]) {
+        let Some(r) = RUN.get() else { return };
+        if !ACTIVE.load(Relaxed) && batch[0].0 != Life::Start {
+            return;
+        }
+        let _pause = time_phase(Phase::Wait);
+        let mut a = r.life.lock().unwrap();
+        a.snapshot(r.window());
+        for &(k, p, f, to) in batch {
+            if k == Life::Create
+                && !r.catalog.contains(p)
+                && r.catalog.stores.contains(&p.store)
+                && r.created.lock().unwrap().insert(p)
+            {
+                a.state.pages[0] += 1
+            }
+            a.apply(k, p, f, to, r.known(p));
+        }
+    }
+    pub fn life(k: Life, p: PageId, f: u32, to: u32) {
+        if matches!(
+            k,
+            Life::Start
+                | Life::Load
+                | Life::Create
+                | Life::Evict
+                | Life::Remove
+                | Life::Move
+                | Life::SwapMove
+        ) {
+            events(&[(k, p, f, to)])
+        }
+    }
+    pub fn move_pair(a: PageId, f: u32, t: u32, b: PageId, g: u32, u: u32) {
+        events(&[(Life::SwapMove, a, f, t), (Life::SwapMove, b, g, u)])
+    }
+
+    // Ordered reference ticks, never convert elapsed nanoseconds to fictitious cycles.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn ticks() -> u64 {
+        unsafe {
+            use std::arch::x86_64::*;
+            _mm_lfence();
+            let t = _rdtsc();
+            _mm_lfence();
+            t
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    compile_error!("pt_page_access needs x86_64 TSC");
+    pub struct PhaseScope(Option<Option<Phase>>);
+    // Charge child time only once. Remapping during migration belongs to the move.
+    fn switch(next: Option<Phase>) -> Option<Phase> {
+        PHASE.with(|c| {
+            let prev = c.take();
+            let next = match (prev.map(|v| v.0), next) {
+                (
+                    Some(p @ (Phase::LoadMove | Phase::PageMove)),
+                    Some(Phase::MappingInsert | Phase::MappingRemove),
+                ) => Some(p),
+                (Some(Phase::ReferenceUpdate), Some(Phase::ReferenceInit)) => {
+                    Some(Phase::ReferenceUpdate)
+                }
+                (Some(Phase::Wait), Some(Phase::Translation)) => Some(Phase::Wait),
+                _ => next,
+            };
+            if let Some((p, s)) = prev.filter(|(p, _)| *p != Phase::Wait) {
+                if let Some(d) = ticks().checked_sub(s) {
+                    inc(p as usize, d)
+                } else {
+                    RUN.get().unwrap().errors.fetch_add(1, Relaxed);
+                }
+            }
+            c.set(next.map(|p| (p, ticks())));
+            prev.map(|p| p.0)
+        })
+    }
+    #[inline]
+    pub fn time_phase(p: Phase) -> PhaseScope {
+        if !ACTIVE.load(Relaxed) {
+            return PhaseScope(None);
+        }
+        PhaseScope(Some(switch(Some(p))))
+    }
+    impl Drop for PhaseScope {
+        fn drop(&mut self) {
+            if let Some(old) = self.0 {
+                switch(old);
+            }
+        }
+    }
+    #[derive(Default)]
+    struct Fix {
+        route: Option<bool>,
+        wait: bool,
+        reason: Option<Wait>,
+    }
+    impl Fix {
+        fn classify(&self) -> usize {
+            self.route
+                .map_or(16, |jump| 12 + 2 * jump as usize + self.wait as usize)
+        }
+    }
+    pub struct FixScope(bool);
+    pub fn begin_fix() -> FixScope {
+        let active = ACTIVE.load(Relaxed);
+        if active {
+            STACK.with(|s| s.borrow_mut().push(Fix::default()))
+        }
+        FixScope(active)
+    }
+    fn with_fix(f: impl FnOnce(&mut Fix)) {
+        if ACTIVE.load(Relaxed) {
+            STACK.with(|s| {
+                if let Some(x) = s.borrow_mut().last_mut() {
+                    f(x)
+                }
+            })
+        }
+    }
+    impl FixScope {
+        pub fn finish(mut self, p: PageId, _: u32) {
+            if self.0 {
+                self.0 = false;
+                let fix = STACK.with(|s| s.borrow_mut().pop().unwrap());
+                if RUN.get().unwrap().known(p) {
+                    inc(fix.classify(), 1)
+                }
+            }
+        }
+    }
+    impl Drop for FixScope {
+        fn drop(&mut self) {
+            if self.0 {
+                STACK.with(|s| {
+                    s.borrow_mut().pop();
+                });
+            }
+        }
+    }
+    pub fn direct_route() {
+        with_fix(|f| {
+            f.route.get_or_insert(false);
+        })
+    }
+    pub fn jump(_: Jump) {
+        with_fix(|f| f.route = Some(true))
+    }
+    pub fn wait(_: Wait) -> PhaseScope {
+        with_fix(|f| f.wait = true);
+        time_phase(Phase::Wait)
+    }
+    pub fn set_retry_reason(w: Wait) {
+        with_fix(|f| {
+            f.reason = Some(w);
+            f.wait = true
+        })
+    }
+    pub fn take_retry_reason() -> Option<Wait> {
+        let mut v = None;
+        with_fix(|f| v = f.reason.take());
+        v
+    }
+    pub mod monitor {
+        use super::*;
+        pub fn configured() -> bool {
+            RUN.get().is_some_and(|r| r.continuous)
+        }
+        pub fn start() {
+            RUN.get().unwrap().clock.set(Instant::now()).unwrap()
+        }
+        pub fn logical_start() -> Option<u64> {
+            let r = RUN.get()?;
+            let d = r.clock.get()?.elapsed();
+            (d.as_secs() < r.seconds).then_some(d.as_nanos() as u64)
+        }
+        pub enum Outcome {
+            Commit,
+            SystemAbort,
+            UserAbort,
+            Bug,
+        }
+        pub fn record(o: Outcome) {
+            inc(17 + o as usize, 1)
+        }
+    }
+    #[cfg(feature = "zero_backend")]
+    pub extern "C" fn zero_event(kind: u32, _: u32, pid: u32, frame: u32, aux: u32, value: u64) {
+        thread_local! {
+        static FIX:RefCell<Vec<FixScope>>=const{RefCell::new(Vec::new())};
+        static Z:RefCell<Vec<PhaseScope>>=const{RefCell::new(Vec::new())};
+        }
+        let p = PageId { store: 0, pid };
+        match kind {
+            1..=5 => life(
+                [
+                    Life::Load,
+                    Life::Create,
+                    Life::Evict,
+                    Life::Remove,
+                    Life::Start,
+                ][kind as usize - 1],
+                p,
+                frame,
+                0,
+            ),
+            11 => FIX.with(|s| s.borrow_mut().push(begin_fix())),
+            7 => {
+                if let Some(scope) = FIX.with(|s| s.borrow_mut().pop()) {
+                    if aux == 0 || aux == 6 {
+                        return;
+                    }
+                    if value as u32 != 0 || matches!(aux, 1 | 2) {
+                        jump(Jump::Indirect)
+                    } else if matches!(aux, 3..=5) {
+                        direct_route()
+                    }
+                    scope.finish(p, frame);
+                }
+            }
+            8 if matches!(aux, 2 | 3 | 4 | 6 | 8) => with_fix(|f| f.wait = true),
+            16 => {
+                use Phase::*;
+                let which = [
+                    Translation,
+                    Translation,
+                    Wait,
+                    AllocInit,
+                    MappingInsert,
+                    ReferenceInit,
+                    ReferenceValidate,
+                    ReferenceUpdate,
+                    MappingRemove,
+                    ReferenceRemove,
+                    Reclaim,
+                    Other,
+                ];
+                if let Some(&phase) = which.get(aux as usize) {
+                    Z.with(|z| z.borrow_mut().push(time_phase(phase)))
+                }
+            }
+            17 => Z.with(|s| {
+                s.borrow_mut().pop();
+            }),
+            _ => {}
+        }
+    }
+    fn csv(v: &[u64]) -> String {
+        v.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
+    }
+    pub fn write_results(_: bool, _: bool) -> io::Result<()> {
+        let r = RUN.get().unwrap();
+        let mut a = r.life.lock().unwrap();
+        a.snapshot(r.n);
+        let mut rows = vec![[0u64; N]; r.n + 1];
+        let mut sum = [0; N];
+        for t in r.workers.lock().unwrap().iter() {
+            for (row, source) in rows.iter_mut().zip(t.iter()) {
+                for (i, v) in source.iter().enumerate() {
+                    let n = v.load(Relaxed);
+                    row[i] += n;
+                    sum[i] += n;
+                }
+            }
+        }
+        let dir = r.dir.join("summary");
+        fs::create_dir(&dir)?;
+        let ticks_errors = r.errors.load(Relaxed);
+        let total = a.state.pages.iter().sum::<u64>();
+        let expected = r.catalog.len + r.created.lock().unwrap().len() as u64;
+        fs::write(dir.join("audit.csv"),format!("backend,invalid_lifecycle,unknown_routes,tsc_regressions,catalog_plus_created,pages,bugs\n{},{},{},{},{},{},{}\n",r.backend,a.invalid,sum[16],ticks_errors,expected,total,sum[20]))?;
+        if a.invalid + sum[16] + ticks_errors + sum[20] != 0
+            || total != expected
+            || sum[12..16].iter().sum::<u64>() == 0
+            || sum[..12].iter().sum::<u64>() == 0
+        {
+            return Err(io::Error::other(
+                "invalid measurement, see summary/audit.csv",
+            ));
+        }
+        for (name, head, start, end) in [
+            ("frame_use", "frames_total,unused,used_once,reused", 0, 0),
+            ("page_residency", RES, 0, 0),
+            ("access_method", PATHS, 12, 16),
+            ("manage_overhead", CYCLES, 0, 12),
+        ] {
+            let mut out = File::create(dir.join(format!("{name}.csv")))?;
+            writeln!(out, "backend,frame_space,scope,window_id,end_s,{head}")?;
+            let mut emit = |label: &str,
+                            id: usize,
+                            end_s: String,
+                            state: State,
+                            row: &[u64]|
+             -> io::Result<()> {
+                let values = match name {
+                    "frame_use" => {
+                        let [once, many] = state.frames;
+                        let unused = r
+                            .frames
+                            .checked_sub(once + many)
+                            .ok_or_else(|| io::Error::other("frame count out of range"))?;
+                        csv(&[r.frames, unused, once, many])
+                    }
+                    "page_residency" => csv(&state.pages),
+                    _ => csv(&row[start..end]),
+                };
+                writeln!(
+                    out,
+                    "{},{},{label},{id},{end_s},{values}",
+                    r.backend, r.space
+                )
+            };
+            emit("total", 0, String::new(), a.state, &sum)?;
+            if r.continuous {
+                for i in 0..r.n {
+                    emit(
+                        if end == 0 { "snapshot" } else { "interval" },
+                        i + 1,
+                        ((i + 1) as u64 * r.step).to_string(),
+                        a.points[i],
+                        &rows[i],
+                    )?
+                }
+                if end != 0 {
+                    emit("drain", r.n + 1, String::new(), a.state, &rows[r.n])?
+                }
+            }
+        }
+        if r.continuous && sum[17..].iter().sum::<u64>() > 0 {
+            let mut out = File::create(dir.join("transactions.csv"))?;
+            writeln!(
+                out,
+                "backend,scope,window_id,commits,sys_aborts,user_aborts,bugs"
+            )?;
+            for (i, row) in rows.iter().enumerate() {
+                writeln!(
+                    out,
+                    "{},{},{},{}",
+                    r.backend,
+                    if i == r.n { "drain" } else { "interval" },
+                    i + 1,
+                    csv(&row[17..])
+                )?
+            }
+        }
+        Ok(())
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn stores_reentry_and_migration() {
+            let a = PageId { store: 1, pid: 4 };
+            let b = PageId { store: 2, ..a };
+            let mut c = Catalog::default();
+            c.add(a).unwrap();
+            assert!(!c.contains(b));
+            c.add(b).unwrap();
+            assert!(c.add(a).is_err());
+            let mut d = LifeData::default();
+            d.state.pages[0] = c.len;
+            d.apply(Life::Start, a, 1, 0, true);
+            d.snapshot(1);
+            d.apply(Life::Evict, a, 1, 0, true);
+            assert_eq!(d.state.pages, [1, 0, 1, 0]);
+            d.apply(Life::Load, a, 1, 0, true);
+            d.apply(Life::Move, a, 1, 2, true);
+            assert_eq!(d.state.pages, [1, 0, 0, 1]);
+            assert_eq!(d.state.frames, [1, 1]);
+            assert_eq!(d.points[0].pages, [1, 1, 0, 0]);
+            d.apply(Life::Load, b, 1, 0, true);
+            assert_eq!(d.state.pages, [0, 1, 0, 1]);
+            d.apply(Life::Load, b, 1, 0, true);
+            assert_eq!(d.invalid, 1);
+        }
+        #[test]
+        fn routes() {
+            for n in 0..4 {
+                assert_eq!(
+                    Fix {
+                        route: Some(n >= 2),
+                        wait: n % 2 == 1,
+                        reason: None
+                    }
+                    .classify(),
+                    12 + n
+                )
+            }
+            assert_eq!(Fix::default().classify(), 16)
+        }
+        #[test]
+        fn phase_accounting() {
+            let dir = std::env::temp_dir().join(format!("lipah-cycle-{}", std::process::id()));
+            let cat = dir.with_extension("csv");
+            fs::write(&cat, "store,pid,role,rank\n1,2,primary_leaf,1\n").unwrap();
+            configure(&dir, "test", "buffer_frames", &cat, 2, 2, Some(1)).unwrap();
+            start();
+            monitor::start();
+            let id = PageId { store: 1, pid: 2 };
+            life(Life::Load, id, 0, 0);
+            let fix = begin_fix();
+            jump(Jump::Indirect);
+            direct_route();
+            {
+                let _a = time_phase(Phase::Other);
+                let _b = time_phase(Phase::Translation);
+                let _c = wait(Wait::Lock);
+            }
+            fix.finish(id, 0);
+            stop();
+            write_results(true, true).unwrap();
+            let m = fs::read_to_string(dir.join("summary/manage_overhead.csv")).unwrap();
+            assert_eq!(m.lines().count(), 5);
+            let r = m
+                .lines()
+                .nth(1)
+                .unwrap()
+                .split(',')
+                .skip(5)
+                .map(|x| x.parse::<u64>().unwrap())
+                .collect::<Vec<_>>();
+            assert!(r[4] > 0 && r[11] > 0);
+            assert_eq!(r.iter().sum::<u64>(), r[4] + r[11]);
+            assert!(fs::read_to_string(dir.join("summary/access_method.csv"))
+                .unwrap()
+                .contains("total,0,,0,0,0,1"));
+            fs::remove_dir_all(dir).unwrap();
+            fs::remove_file(cat).unwrap();
+        }
+    }
+}
+#[cfg(feature = "pt_page_access")]
+pub use enabled::*;

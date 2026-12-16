@@ -1,0 +1,63 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b94a26b..826b395 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -184,10 +184,13 @@ SET (HUGEPAGESIZE 2048) # so far hard-coded.
+ ####################   parameters #####################
+
+ # so far hard-coded...
+
+-# Page size in bytes. Has to be powers of 2. 1kb-256kb
+-SET (SM_PAGESIZE 8192)
++# On-disk page size in bytes. Use a separate build and database for each value.
++SET (SM_PAGESIZE 8192 CACHE STRING "Zero page size in bytes (4096, 8192, or 16384)")
++IF (NOT "${SM_PAGESIZE}" MATCHES "^(4096|8192|16384)$")
++  MESSAGE (FATAL_ERROR "SM_PAGESIZE must be 4096, 8192, or 16384")
++ENDIF ()
+
+ # # of bits used for dreadlock.
+ SET (SM_DREADLOCK_BITCOUNT 256)
+ # # of bits used as identity.
+diff --git a/src/sm/sm.cpp b/src/sm/sm.cpp
+index d8de292..3c9d528 100644
+--- a/src/sm/sm.cpp
++++ b/src/sm/sm.cpp
+@@ -59,8 +59,9 @@ Rome Research Laboratory Contract No. F30602-97-2-0247.
+ #include "sm_base.h"
+ #include "btree.h"
+ #include "chkpt.h"
+ #include "sm.h"
++#include "zero_page_size.h"
+ #include "vol.h"
+ #include "bf_tree.h"
+ #include "restart.h"
+ #include "sm_options.h"
+@@ -717,8 +718,13 @@ ss_m::dump_buffers(ostream &o)
+     bf->debug_dump(o);
+     return RCOK;
+ }
+
++extern "C" uint32_t zero_native_page_size_bytes() noexcept
++{
++    return ss_m::page_sz;
++}
++
+ /*--------------------------------------------------------------*
+  *  ss_m::config_info()                                *
+  *--------------------------------------------------------------*/
+ rc_t
+diff --git a/src/sm/zero_page_size.h b/src/sm/zero_page_size.h
+new file mode 100644
+index 0000000..f2aabed
+--- /dev/null
++++ b/src/sm/zero_page_size.h
+@@ -0,0 +1,9 @@
++#ifndef ZERO_PAGE_SIZE_H
++#define ZERO_PAGE_SIZE_H
++
++#include <cstdint>
++
++// Read the compiled native page size before opening a database.
++extern "C" uint32_t zero_native_page_size_bytes() noexcept;
++
++#endif

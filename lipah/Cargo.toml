@@ -1,0 +1,129 @@
+[package]
+name = "fbtree"
+version = "0.1.0"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+[features]
+zero_backend = []
+default = ["preadpwrite_sync"]
+log_trace = []
+log_debug = []
+log_info = []
+log_warn = []
+log_error = []
+stat = []
+timer = []
+
+# Page sizes. Pages are always inline `[u8; PAGE_SIZE]` so the buffer pool can
+# place them contiguously in an mmap region (and use hugepages). Ceiling is
+# 128 KiB: anything larger risks stack overflow at `Page::new_empty()` call
+# sites (e.g. rayon worker stacks default to ~2 MiB). Default is 16 KiB.
+4k_page = []
+8k_page = []
+16k_page = []
+32k_page = []
+64k_page = []
+128k_page = []
+
+# Hints
+no_tree_hint = []
+no_bp_hint = []
+
+# BP type
+bp_overflow = []  # overflow_bp module: custom chaining HT (OverflowTable) + clock
+bp_open_addressing = ["no_bp_hint"] # open_addressing_bp: frame array IS the hash table, linear probing
+bp_clock = []
+bp_array = ["bp_clock"]
+bp_predicache = ["no_bp_hint"]
+
+# PrediCache 2×2 ablation axes — each one is an *independent* knob that
+# changes the behavior of `predicache.rs`. Used alongside `bp_predicache`:
+#   default (no axis flag) = (uniform, always-probe) = vanilla PrediCache
+#   pc_prefix_hash         = (prefix, always-probe)
+#   pc_bypass              = (uniform, bypass)
+#   pc_prefix_hash + pc_bypass = (prefix, bypass)
+pc_prefix_hash = []   # placement: (hash(c_key) + page_id) mod F
+pc_bypass      = []   # read_page_with: skip OPM lookup on meta(pref) hit
+bp_pt2 = ["no_bp_hint"]       # predictive_translation_two module: PT with two hash predictions
+bp_lapt = ["no_bp_hint"] # LAPT: PT-FP-V2 + congee/ART overflow + ophash
+bp_lapt2 = ["no_bp_hint"] # LAPT2: as bp_lapt, with PrediCache-style prefetch + overflow-direct read_page_with
+bp_lapt3 = ["no_bp_hint"] # LAPT3: as bp_lapt, but overflow translator is OptimisticPageMap (hash) instead of Congee ART
+bp_pt2_bucket = ["no_bp_hint"] # PT variant: two hashes + metadata verify-and-fast-return
+bp_pt4_bucket = ["no_bp_hint"] # PT variant: four hashes + metadata verify-and-fast-return
+bp_pt_tlb = ["no_bp_hint"]    # PT variant: per-thread L1-resident translation cache
+bp_pt_tlb_only = ["no_bp_hint"] # TLB + overflow only (no preferred frame check)
+bp_pt_tlb_only_keys = ["no_bp_hint"] # Experimental TLB + overflow only with separate key array
+bp_tlb = ["no_bp_hint"] # Standalone TLB BP with unified hash (no PT dependency)
+tlb_victim_cache = [] # Use direct-mapped + 16-entry victim cache instead of 4-way
+tlb_prefetch = [] # Prefetch neighbor page data during range prefill
+pt_counts = []    # Lightweight PT hit/fallback counters without timing detail
+pt_profile = ["bp_predicache"]  # Enables sub-step timing within PT page accesses
+pt_page_access = []            # Measure PID activity and logical page fetches
+pt_profile_expand = []         # Count frame occupations in the timed workload
+pt_no_prefetch = []     # Disable PT speculative prefetch for comparison runs
+bp_macro_profile = []   # Coarse BP method timing for create/read/write paths
+vmcache = ["no_bp_hint"] # vmcache does not need a bp hint
+
+# Old iterator for foster btree
+old_iter = []
+preadpwrite_sync = [] # synchronous I/O implementation using pread/pwrite. Default
+iouring_sync = [] # synchronous I/O implementation using io-uring
+iouring_async = [] # asynchronous I/O implementation using io-uring
+
+# Event tracer
+event_tracer = ["duckdb"]
+
+[dependencies]
+rayon = "1.10.0"
+tempfile = "3.16.0"
+rand = {version = "0.9.0", features = ["small_rng"]}
+getrandom = { version = "0.3.1", features = ["wasm_js"] }
+serde = { version = "1.0.217", features = ["derive"] }
+chrono = "0.4.39"
+lazy_static = { version = "1.4" }
+clap = {version = "4.5.27", features = ["derive"]}
+concurrent-queue = "2.5"
+io-uring = {version = "0.7.4"}
+libc = {version = "0.2.169"}
+memchr = "2.7.4"
+crossbeam-epoch = "0.9"
+dashmap = "6.1"
+arc-swap = "1.7"
+criterion = { version = "0.5", features = ["html_reports"]}
+hdrhistogram = "7.5.4"
+# mimalloc = "0.1.46"
+duckdb = { version = "1.2.2", features = ["bundled"], optional = true }
+
+[dev-dependencies]
+serde_cbor = "0.11"
+rstest = "0.24.0"
+
+# For wasm (uncomment to use)
+# [lib]
+# crate-type = ["cdylib", "rlib"]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.100"
+
+[profile.release]
+lto = true
+panic = "abort"
+codegen-units = 1
+# debug = true # For perf
+
+[[bench]]
+name = "foster_btree_insert"
+harness = false
+
+[[bench]]
+name = "foster_btree_page_ops"
+harness = false
+
+[[bench]]
+name = "hash_index_insert"
+harness = false
+
+[[bin]]
+name = "tpcc_page_profile"
+path = "src/bin/tpcc_page_profile.rs"
+required-features = ["4k_page", "pt_page_access", "pt_profile_expand"]

@@ -1,0 +1,891 @@
+diff --git a/src/sm/bf_tree.cpp b/src/sm/bf_tree.cpp
+index f1f876c..e8a6af8 100644
+--- a/src/sm/bf_tree.cpp
++++ b/src/sm/bf_tree.cpp
+@@ -9,8 +9,9 @@
+ #include "bf_tree_cleaner.h"
+ #include "page_cleaner_decoupled.h"
+ #include "bf_tree.h"
+ #include "zero_frame_use.h"
++#include "zero_pid_profile.h"
+
+ #include "smthread.h"
+ #include "generic_page.h"
+ #include <string.h>
+@@ -26,8 +27,10 @@
+ #include <limits>
+ #include <algorithm>
+ #include <atomic>
+ #include <memory>
++#include <new>
++#include <thread>
+
+ #include "sm_options.h"
+ #include "latch.h"
+ #include "btree_page_h.h"
+@@ -41,8 +44,140 @@
+ thread_local unsigned bf_tree_m::_fix_cnt = 0;
+ thread_local unsigned bf_tree_m::_hit_cnt = 0;
+ thread_local SprIterator bf_tree_m::_localSprIter;
+
++namespace pt = zero_pid_profile;
++
++std::atomic<ZeroPidProfileCallback> pt::active_callback{nullptr};
++thread_local pt::LatchTrace* pt::active_latch_trace = nullptr;
++namespace {
++std::atomic<uint64_t> pid_callbacks_inflight{0};
++std::unique_ptr<std::atomic<uint32_t>[]> pid_load_storage;
++std::atomic<std::atomic<uint32_t>*> pid_load_slots{nullptr};
++
++void mark_pid_read(bf_idx frame, uint32_t encoded_pid) noexcept
++{
++    if (encoded_pid != 0 && !pt::enabled()) { return; }
++    auto* slots = pid_load_slots.load(std::memory_order_acquire);
++    if (slots) { slots[frame].store(encoded_pid, std::memory_order_release); }
++}
++}
++
++bool pt::is_loading(uint32_t pid, uint32_t frame) noexcept
++{
++    auto* slots = pid_load_slots.load(std::memory_order_acquire);
++    return slots && slots[frame].load(std::memory_order_acquire) == pid + 1;
++}
++
++void pt::deliver(Kind kind, uint32_t store, uint32_t pid, uint32_t frame,
++                 uint32_t aux, uint64_t value) noexcept
++{
++    pid_callbacks_inflight.fetch_add(1);
++    auto callback = active_callback.load();
++    if (callback) { callback(kind, store, pid, frame, aux, value); }
++    pid_callbacks_inflight.fetch_sub(1);
++}
++
++bool zero_native_pid_profile_start(ZeroPidProfileCallback callback) noexcept
++{
++    auto* pool = smlevel_0::bf;
++    if (!pool || !callback || pt::enabled()) { return false; }
++    if (!pid_load_storage) {
++        const auto size = pool->get_block_cnt();
++        auto* slots = new (std::nothrow) std::atomic<uint32_t>[size];
++        if (!slots) { return false; }
++        pid_load_storage.reset(slots);
++        for (bf_idx idx = 0; idx < size; ++idx) {
++            slots[idx].store(0, std::memory_order_relaxed);
++        }
++        pid_load_slots.store(slots, std::memory_order_release);
++    }
++    ZeroPidProfileCallback expected = nullptr;
++    return pt::active_callback.compare_exchange_strong(expected, callback);
++}
++
++bool zero_native_pid_profile_snapshot(uint32_t kind)
++{
++    auto* pool = smlevel_0::bf;
++    if (!pool || !pt::enabled() || (kind != pt::start_resident && kind != pt::end_resident)) {
++        return false;
++    }
++    for (bf_idx idx = 1; idx < pool->get_block_cnt(); ++idx) {
++        auto& cb = pool->get_cb(idx);
++        auto rc = cb.latch().latch_acquire(LATCH_SH, timeout_t::WAIT_FOREVER);
++        if (rc.is_error()) { return false; }
++        if (cb.is_in_use()) { pt::emit(static_cast<pt::Kind>(kind), cb._pid, idx); }
++        cb.latch().latch_release();
++    }
++    return true;
++}
++
++bool zero_native_pid_profile_stop() noexcept
++{
++    if (!pt::active_callback.exchange(nullptr)) { return false; }
++    while (pid_callbacks_inflight.load() != 0) { std::this_thread::yield(); }
++    return true;
++}
++
++bool zero_native_pid_profile_catalog(uint32_t store, ZeroPidProfileCallback callback)
++{
++    auto* volume = smlevel_0::vol;
++    if (!volume || !callback || pt::enabled() || store == 0 || store >= stnode_page::max) {
++        return false;
++    }
++    // A clean persisted snapshot has disk PIDs in every child slot. Reading the
++    // volume directly keeps the tree scan outside the measured buffer pool.
++    void* raw = nullptr;
++    if (::posix_memalign(&raw, sizeof(generic_page), sizeof(generic_page)) != 0) {
++        return false;
++    }
++    std::unique_ptr<void, decltype(&::free)> allocation(raw, &::free);
++    auto* data = static_cast<generic_page*>(raw);
++    const auto root_pid = volume->get_store_root(store);
++    if (!root_pid) { return false; }
++    std::vector<PageID> pending{root_pid};
++    const auto page_limit = volume->num_used_pages();
++    uint64_t scanned = 0;
++    uint64_t ordinal = 0;
++    while (!pending.empty()) {
++        const auto pid = pending.back();
++        pending.pop_back();
++        if (!pid || pid >= page_limit || bf_tree_m::is_swizzled_pointer(pid)
++                || ++scanned > page_limit) {
++            return false;
++        }
++        if (volume->read_page(pid, data).is_error() || data->pid != pid
++                || data->store != store || data->tag != t_btree_p) {
++            return false;
++        }
++
++        btree_page_h page;
++        page.fix_nonbufferpool_page(data);
++        if (const auto foster = page.get_foster_opaqueptr()) { pending.push_back(foster); }
++        if (page.is_node()) {
++            callback(pt::catalog, store, pid, 1, 0, 0);
++            for (int slot = page.nrecs() - 1; slot >= 0; --slot) {
++                pending.push_back(page.child_opaqueptr(slot));
++            }
++            // A no-record split can leave an empty internal foster node.
++            if (const auto left = page.pid0_opaqueptr()) {
++                pending.push_back(left);
++            } else if (page.nrecs() != 0) {
++                return false;
++            }
++            continue;
++        }
++        if (!page.is_leaf()) { return false; }
++
++        uint32_t records = 0;
++        for (int slot = 0; slot < page.nrecs(); ++slot) {
++            if (!page.is_ghost(slot)) { ++records; }
++        }
++        callback(pt::catalog, store, pid, 0, records, ordinal++);
++    }
++    return true;
++}
++
+ namespace {
+ struct FrameUseProfile {
+     explicit FrameUseProfile(const bf_tree_m& buffer_pool)
+         : pool(&buffer_pool),
+@@ -331,8 +466,10 @@ void bf_tree_m::shutdown()
+ }
+
+ bf_tree_m::~bf_tree_m()
+ {
++    pid_load_slots.store(nullptr, std::memory_order_release);
++    pid_load_storage.reset();
+     if (frame_use_profile && frame_use_profile->pool == this) {
+         active_frame_use_profile.store(nullptr, std::memory_order_release);
+         delete frame_use_profile;
+         frame_use_profile = nullptr;
+@@ -386,9 +523,9 @@ bf_idx bf_tree_m::lookup(PageID pid) const
+     }
+     return idx;
+ }
+
+-w_rc_t bf_tree_m::_grab_free_block(bf_idx& ret)
++w_rc_t bf_tree_m::_grab_free_block(bf_idx& ret, PageID requested_pid)
+ {
+     ret = 0;
+
+     using namespace std::chrono;
+@@ -421,8 +558,9 @@ w_rc_t bf_tree_m::_grab_free_block(bf_idx& ret)
+                 break;
+             }
+         } // exit the scope to do the following out of the critical section
+
++        pt::WaitTrace no_free(pt::no_free_frame, requested_pid, 0);
+         // no free frames -> warmup is done
+         set_warmup_done();
+
+         // no more free pages -- invoke eviction
+@@ -601,9 +739,9 @@ void bf_tree_m::notify_archived_lsn(lsn_t archived_lsn)
+ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+                                    PageID pid, latch_mode_t mode,
+                                    bool conditional, bool virgin_page,
+                                    bool only_if_hit, bool do_recovery,
+-                                   lsn_t emlsn)
++                                   lsn_t emlsn, pt::FixTrace* root_trace)
+ {
+     stopwatch_t timer;
+
+     if (is_swizzled_pointer(pid)) {
+@@ -614,11 +752,14 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+
+         bf_idx idx = pid ^ SWIZZLED_PID_BIT;
+         w_assert1(_is_valid_idx(idx));
+         bf_tree_cb_t &cb = get_cb(idx);
++        pt::FixTrace trace(cb._pid, idx);
+
+-        W_DO(cb.latch().latch_acquire(mode,
+-                    conditional ? timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER));
++        W_DO(pt::timed_latch(cb._pid, idx, [&] {
++            return cb.latch().latch_acquire(mode,
++                    conditional ? timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
++        }));
+
+         // CS: Normally, we must always check if cb is still valid after
+         // latching, because page might have been evicted while we were waiting
+         // for the latch. In the case of following a swizzled pointer, however,
+@@ -643,11 +784,15 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+         INC_TSTAT(bf_hit_cnt);
+         _fix_cnt++;
+         _hit_cnt++;
+
++        trace.succeed(pt::swizzled, idx);
+         return RCOK;
+     }
+
++    pt::FixTrace local_trace(pid, 0, root_trace == nullptr);
++    auto& trace = root_trace ? *root_trace : local_trace;
++
+     // Wait for log replay before attempting to fix anything
+     //->  nodb mode only! (for instant restore see below)
+     bool nodb_used_restore = false;
+     if (_no_db_mode && do_recovery && !virgin_page && _restore_coord && !_warmup_done)
+@@ -655,9 +800,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+         // copy into local variable to avoid race condition with setting member to null
+         timer.reset();
+         auto restore = _restore_coord;
+         if (restore) {
+-            restore->fetch(pid);
++            pt::timed(pt::recovery, pid, 0, [&] { restore->fetch(pid); });
+             nodb_used_restore = true;
+         }
+         ADD_TSTAT(bf_batch_wait_time, timer.time_us());
+     }
+@@ -665,8 +810,10 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+     while (true)
+     {
+         bf_idx_pair p;
+         bf_idx idx = 0;
++        auto path = pt::hash_hit;
++        trace.probe();
+         if (_hashtable->lookup(pid, p)) {
+             idx = p.first;
+             if (parent && p.second != parent - _buffer) {
+                 // need to update parent pointer
+@@ -696,32 +843,39 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             {
+                 // copy into local variable to avoid race condition with setting member to null
+                 timer.reset();
+                 auto restore = _restore_coord;
+-                if (restore) { restore->fetch(pid); }
++                if (restore) { pt::timed(pt::recovery, pid, 0, [&] { restore->fetch(pid); }); }
+                 ADD_TSTAT(bf_batch_wait_time, timer.time_us());
+             }
+
+             // STEP 1) Grab a free frame to read into
+-            W_DO(_grab_free_block(idx));
++            W_DO(pt::timed(pt::allocate_frame, pid, 0, [&] { return _grab_free_block(idx, pid); }));
+             bf_tree_cb_t &cb = get_cb(idx);
+
+             // STEP 2) Acquire EX latch before hash table insert, to make sure
+             // nobody will access this page until we're done
+-            w_rc_t check_rc = cb.latch().latch_acquire(LATCH_EX,
+-                    timeout_t::WAIT_IMMEDIATE);
++            w_rc_t check_rc = pt::timed_latch(pid, idx, [&] {
++                return cb.latch().latch_acquire(LATCH_EX, timeout_t::WAIT_IMMEDIATE);
++            });
+             if (check_rc.is_error())
+             {
++                trace.retry();
+                 _add_free_block(idx);
+                 continue;
+             }
+
+             // Register the page on the hashtable atomically. This guarantees
+             // that only one thread will attempt to read the page
+             bf_idx parent_idx = parent ? parent - _buffer : 0;
++            const bool reading = !virgin_page && !_no_db_mode;
++            // Make same-PID loading observable before publishing the mapping.
++            if (reading) { mark_pid_read(idx, pid + 1); }
+             bool registered = _hashtable->insert_if_not_exists(pid,
+                     bf_idx_pair(idx, parent_idx));
+             if (!registered) {
++                trace.retry();
++                if (reading) { mark_pid_read(idx, 0); }
+                 cb.latch().latch_release();
+                 _add_free_block(idx);
+                 continue;
+             }
+@@ -729,9 +883,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             w_assert1(idx != parent_idx);
+             // Read page from disk
+             page = &_buffer[idx];
+
+-            if (!virgin_page && !_no_db_mode) {
++            if (reading) {
+                 INC_TSTAT(bf_fix_nonroot_miss_count);
+
+                 if (parent && emlsn.is_null() && _maintain_emlsn) {
+                     // Get emlsn from parent
+@@ -741,13 +895,15 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+                     emlsn = parent_h.get_emlsn_general(recordid);
+                 }
+
+                 bool from_backup = media_failure && !do_recovery;
+-                W_DO(_read_page(pid, cb, from_backup));
++                path = pt::read_miss;
++                W_DO(pt::timed(pt::disk_read, pid, idx, [&] { return _read_page(pid, cb, from_backup); }));
+                 cb.init(pid, page->lsn);
+                 if (from_backup) { cb.pin_for_restore(); }
+             }
+             else {
++                path = pt::virgin;
+                 // initialize contents of virgin page
+                 cb.init(pid, lsn_t::null);
+                 ::memset(page, 0, sizeof(generic_page));
+                 page->pid = pid;
+@@ -768,8 +924,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             // because do_recovery might be false, i.e., due to bulk fetch
+             // with GenericPageIterator or when prefetching pages).
+             cb.set_check_recovery(true);
+             record_frame_occupation(this, idx);
++            pt::emit(path == pt::read_miss ? pt::load : pt::create, pid, idx);
+
+             w_assert1(_is_active_idx(idx));
+             w_assert1(cb.latch().is_mine());
+             DBG(<< "Fixed page " << pid << " (miss) to frame " << idx);
+@@ -786,25 +943,35 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             if (do_recovery && cb.is_pinned_for_restore())
+             {
+                 timer.reset();
+                 auto restore = _restore_coord;
+-                if (restore) { restore->fetch(pid); }
++                if (restore) { pt::timed(pt::recovery, pid, idx, [&] { restore->fetch(pid); }); }
+                 ADD_TSTAT(bf_batch_wait_time, timer.time_us());
+             }
+
+             // Grab latch in the mode requested by user (or in EX if we might
+             // have to recover this page)
+             latch_mode_t temp_mode = cb._check_recovery ? LATCH_EX : mode;
+-            W_DO(cb.latch().latch_acquire(temp_mode, conditional ?
+-                        timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER));
++            W_DO(pt::timed_latch(pid, idx, [&] {
++                return cb.latch().latch_acquire(temp_mode, conditional ?
++                        timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
++            }, true));
+
+             // Checks below must be performed again, because CB state may have changed
+             // while we were waiting for the latch
++            using Clock = std::chrono::steady_clock;
++            const auto validation_start = pt::enabled() ? Clock::now() : Clock::time_point();
+             bool check_recovery_changed = cb._check_recovery && temp_mode == LATCH_SH;
+             bool wait_for_restore = cb.is_pinned_for_restore() && do_recovery;
+             bool page_was_evicted = !cb.is_in_use() || cb._pid != pid;
+             if (page_was_evicted || check_recovery_changed || wait_for_restore)
+             {
++                if (validation_start != Clock::time_point()) {
++                    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                        Clock::now() - validation_start).count();
++                    pt::emit(pt::wait, pid, idx, pt::validate_frame, ns);
++                }
++                trace.retry();
+                 cb.latch().latch_release();
+                 continue;
+             }
+
+@@ -835,9 +1002,11 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+
+         if (do_recovery) {
+             const bool only_if_dirty = !nodb_used_restore;
+             if (virgin_page) { cb.set_check_recovery(false); }
+-            else { recover_if_needed(cb, page, only_if_dirty); }
++            else if (cb._check_recovery && smlevel_0::recovery) {
++                pt::timed(pt::recovery, pid, idx, [&] { recover_if_needed(cb, page, only_if_dirty); });
++            }
+         }
+         w_assert1(cb._pin_cnt >= 0);
+
+         // downgrade latch if necessary
+@@ -845,8 +1014,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             w_assert1(mode == LATCH_SH && cb.latch().mode() == LATCH_EX);
+             cb.latch().downgrade();
+         }
+
++        trace.succeed(path, idx);
+         if (!cb._swizzled && _enable_swizzling && parent) {
+             if (!is_swizzled(parent)) { return RCOK; }
+             w_assert1(!cb._check_recovery);
+             w_assert1(!get_cb(parent - _buffer)._check_recovery);
+@@ -906,8 +1076,9 @@ rc_t bf_tree_m::_read_page(PageID pid, bf_tree_cb_t& cb, bool from_backup)
+
+     rc_t rc = RCOK;
+     if (from_backup) { smlevel_0::vol->read_backup(pid, 1, page); }
+     else { rc = smlevel_0::vol->read_page(pid, page); }
++    mark_pid_read(get_idx(&cb), 0);
+     if (rc.is_error()) {
+         _hashtable->remove(pid);
+         cb.latch().latch_release();
+         _add_free_block(get_idx(&cb));
+@@ -948,9 +1119,9 @@ void bf_tree_m::prefetch_pages(PageID first, unsigned count)
+     // First grab enough free frames to read into
+     for (unsigned i = 0; i < count; i++) {
+         bf_idx idx;
+         while (true) {
+-            W_COERCE(_grab_free_block(idx));
++            W_COERCE(_grab_free_block(idx, first + i));
+             auto& cb = get_cb(idx);
+             w_rc_t check_rc = cb.latch().latch_acquire(LATCH_EX,
+                     timeout_t::WAIT_IMMEDIATE);
+             if (check_rc.is_error()) { _add_free_block(idx); }
+@@ -980,8 +1151,9 @@ void bf_tree_m::prefetch_pages(PageID first, unsigned count)
+             // cb.set_check_recovery(true);
+
+             if (media_failure) { cb.pin_for_restore(); }
+             record_frame_occupation(this, idx);
++            pt::emit(pt::load, pid, idx, 1);
+         }
+         else { _add_free_block(idx); }
+
+         cb.latch().latch_release();
+@@ -1296,8 +1468,9 @@ void bf_tree_m::_delete_block(bf_idx idx) {
+     w_assert1(!cb._swizzled);
+     cb._used = false; // clear _used BEFORE _dirty so that eviction thread will ignore this block.
+
+     DBGOUT1(<<"delete block: remove page pid = " << cb._pid);
++    pt::emit(pt::remove, cb._pid, idx);
+     bool removed = _hashtable->remove(cb._pid);
+     w_assert1(removed);
+
+     // after all, give back this block to the freelist. other threads can see this block from now on
+@@ -1358,17 +1531,21 @@ bf_idx bf_tree_m::get_root_page_idx(StoreID store) {
+
+ w_rc_t bf_tree_m::refix_direct (generic_page*& page, bf_idx
+                                        idx, latch_mode_t mode, bool conditional) {
+     bf_tree_cb_t &cb = get_cb(idx);
+-    W_DO(cb.latch().latch_acquire(mode, conditional ?
+-                timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER));
++    pt::FixTrace trace(cb._pid, idx);
++    W_DO(pt::timed_latch(cb._pid, idx, [&] {
++        return cb.latch().latch_acquire(mode, conditional ?
++                timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
++    }));
+     w_assert1(cb._pin_cnt > 0);
+     // cb.pin();
+     DBG(<< "Refix direct of " << idx << " set pin cnt to " << cb._pin_cnt);
+     cb.inc_ref_count();
+     _evictioner->ref(idx);
+     if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+     page = &(_buffer[idx]);
++    trace.succeed(pt::refix, idx);
+     return RCOK;
+ }
+
+ w_rc_t bf_tree_m::fix_nonroot(generic_page*& page, generic_page *parent,
+@@ -1390,11 +1567,13 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
+     bf_idx idx = _root_pages[store];
+     if (!_is_valid_idx(idx)) {
+         // Load root page
+         PageID root_pid = smlevel_0::vol->get_store_root(store);
+-        W_DO(fix(NULL, page, root_pid, mode, conditional, virgin));
++        pt::FixTrace trace(root_pid);
++        W_DO(fix(NULL, page, root_pid, mode, conditional, virgin, false, true, lsn_t::null, &trace));
+
+         bf_idx_pair p;
++        trace.probe();
+         bool found = _hashtable->lookup(root_pid, p);
+         w_assert0(found);
+         idx = p.first;
+
+@@ -1414,11 +1593,16 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
+         // }
+     }
+     else {
+         // Pointer to root page was swizzled -- direct access to CB
+-        W_DO(get_cb(idx).latch().latch_acquire(
+-                    mode, conditional ? timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER));
++        auto& cb = get_cb(idx);
++        pt::FixTrace trace(cb._pid, idx);
++        W_DO(pt::timed_latch(cb._pid, idx, [&] {
++            return cb.latch().latch_acquire(mode,
++                    conditional ? timeout_t::WAIT_IMMEDIATE : timeout_t::WAIT_FOREVER);
++        }));
+         page = &(_buffer[idx]);
++        trace.succeed(pt::cached_root, idx);
+     }
+
+     w_assert1(_is_valid_idx(idx));
+     w_assert1(_is_active_idx(idx));
+@@ -1442,8 +1626,9 @@ void bf_tree_m::unfix(const generic_page* p, bool evict)
+         if (!cb.prepare_for_eviction()) {
+             return;
+         }
+         w_assert0(cb.latch().is_mine());
++        pt::emit(pt::evict, p->pid, idx, 1);
+         bool removed = _hashtable->remove(p->pid);
+         w_assert1(removed);
+
+         _add_free_block(idx);
+diff --git a/src/sm/bf_tree.h b/src/sm/bf_tree.h
+index 097347d..9a9ca27 100644
+--- a/src/sm/bf_tree.h
++++ b/src/sm/bf_tree.h
+@@ -29,8 +29,9 @@ class test_bf_fixed;
+ class page_evictioner_base;
+ class bf_tree_cleaner;
+ class btree_page_h;
+ struct EvictionContext;
++namespace zero_pid_profile { class FixTrace; }
+
+ /** Specifies how urgent we are to evict pages. \NOTE Order does matter.  */
+ enum evict_urgency_t {
+     /** Not urgent at all. We don't even try multiple rounds of traversal. */
+@@ -349,9 +350,10 @@ private:
+     /** fixes a non-swizzled page. */
+     w_rc_t fix(generic_page* parent, generic_page*& page, PageID pid,
+                                latch_mode_t mode, bool conditional, bool virgin_page,
+                                bool only_if_hit = false, bool do_recovery = true,
+-                               lsn_t emlsn = lsn_t::null);
++                               lsn_t emlsn = lsn_t::null,
++                               zero_pid_profile::FixTrace* root_trace = nullptr);
+
+     /**
+      * Given an image of page which might have swizzled pointers,
+      * convert it to a disk page without swizzled pointers.
+@@ -363,9 +365,9 @@ private:
+      */
+     void   _convert_to_disk_page (generic_page* page) const;
+
+     /** finds a free block and returns its index. if free list is empty and 'evict' = true, it evicts some page. */
+-    w_rc_t _grab_free_block(bf_idx& ret);
++    w_rc_t _grab_free_block(bf_idx& ret, PageID requested_pid);
+
+     /**
+      * try to evict a given block.
+      * @return whether evicted the page or not
+diff --git a/src/sm/btree_impl_split.cpp b/src/sm/btree_impl_split.cpp
+index 52a9977..11f386a 100644
+--- a/src/sm/btree_impl_split.cpp
++++ b/src/sm/btree_impl_split.cpp
+@@ -19,16 +19,22 @@
+ #include "w_key.h"
+ #include "sm.h"
+ #include "xct.h"
+ #include "bf_tree.h"
++#include "zero_pid_profile.h"
+ #include "vol.h"
+ #include "xct_logger.h"
+
+ rc_t btree_impl::_sx_norec_alloc(btree_page_h &page, PageID &new_page_id) {
+     sys_xct_section_t sxs(true);
+     W_DO(sxs.check_error_on_start());
+     rc_t ret = _ux_norec_alloc_core(page, new_page_id);
+     W_DO (sxs.end_sys_xct (ret));
++    if (!ret.is_error() && zero_pid_profile::enabled()) {
++        auto* pool = smlevel_0::bf;
++        const auto frame = pool->get_idx(pool->get_cb(page.get_generic_page()));
++        zero_pid_profile::emit(zero_pid_profile::split, page.pid(), frame, new_page_id, 0, page.store());
++    }
+     return ret;
+ }
+
+ rc_t btree_impl::_ux_norec_alloc_core(btree_page_h &page, PageID &new_page_id) {
+@@ -175,8 +181,14 @@ rc_t btree_impl::_sx_split_foster(btree_page_h& page, PageID& new_page_id,
+     W_DO (sxs.end_sys_xct (RCOK));
+
+     DBG1(<< "Split page " << page.pid() << " into " << new_page_id);
+
++    if (zero_pid_profile::enabled()) {
++        auto* pool = smlevel_0::bf;
++        const auto frame = pool->get_idx(pool->get_cb(page.get_generic_page()));
++        zero_pid_profile::emit(zero_pid_profile::split, page.pid(), frame, new_page_id,
++                move_count, page.store());
++    }
+     return RCOK;
+ }
+
+ rc_t btree_impl::_sx_split_if_needed (btree_page_h &page, const w_keystr_t &new_key) {
+diff --git a/src/sm/btree_page_h.cpp b/src/sm/btree_page_h.cpp
+index 5346bee..1d03f45 100644
+--- a/src/sm/btree_page_h.cpp
++++ b/src/sm/btree_page_h.cpp
+@@ -10,8 +10,9 @@
+ #include "btree_page_h.h"
+ #include "btree_impl.h"
+ #include "w_key.h"
+ #include "bf_tree.h"
++#include "zero_pid_profile.h"
+ #include "restart.h"
+ #include "log_core.h"
+ #include "xct_logger.h"
+
+@@ -1591,9 +1592,18 @@ bool btree_page_h::copy_element(int slot, char *out_buffer, smsize_t &len, bool
+     smsize_t actual_length;
+     const char* element_data = element(slot, actual_length, ghost);
+
+     if (len >= actual_length) {
++        namespace pt = zero_pid_profile;
++        const bool profile = pt::enabled() && is_bufferpool_managed() && !ghost;
++        bf_idx frame = 0;
++        if (profile) {
++            auto* pool = smlevel_0::bf;
++            frame = pool->get_idx(pool->get_cb(get_generic_page()));
++            pt::emit(pt::visit_begin, pid(), frame, slot, 1, store());
++        }
+         ::memcpy(out_buffer, element_data, actual_length);
++        if (profile) { pt::emit(pt::visit_end, pid(), frame, slot, 1, store()); }
+         len = actual_length;
+         return true;
+     } else {
+         // the buffer is too short
+diff --git a/src/sm/latches.cpp b/src/sm/latches.cpp
+index ad0bec4..2f6f265 100644
+--- a/src/sm/latches.cpp
++++ b/src/sm/latches.cpp
+@@ -1,5 +1,6 @@
+ #include "latches.h"
++#include "zero_pid_profile.h"
+
+ #include "smthread.h"
+
+ occ_rwlock::occ_rwlock()
+@@ -90,9 +91,12 @@ void occ_rwlock::acquire_write()
+ // private
+ int mcs_rwlock::_spin_on_writer()
+ {
+     int cnt=0;
+-    while(has_writer()) cnt=1;
++    while(has_writer()) {
++        if (!cnt) { zero_pid_profile::note_latch_contention(); }
++        cnt = 1;
++    }
+     // callers do lintel::atomic_thread_fence(lintel::memory_order_acquire);
+     return cnt;
+ }
+ // CC mangles this as __1cKmcs_rwlockPspin_on_readers6M_v_
+@@ -131,8 +135,9 @@ void mcs_rwlock::acquire_read()
+     /* attempt to CAS first. If no writers around, or no intervening
+      * add'l readers, we're done
+      */
+     if(!attempt_read()) {
++        zero_pid_profile::note_latch_contention();
+         INC_TSTAT(rwlock_r_wait);
+         /* There seem to be writers around, or other readers intervened in our
+          * attempt_read() above.
+          * Join the queue and wait for them to leave
+@@ -213,8 +218,9 @@ void mcs_rwlock::acquire_write()
+     w_assert1(has_writer()); // me!
+
+     // now wait for existing readers to clear out
+     if(has_reader()) {
++        zero_pid_profile::note_latch_contention();
+         INC_TSTAT(rwlock_w_wait);
+         _spin_on_readers();
+     }
+
+diff --git a/src/sm/page_evictioner.cpp b/src/sm/page_evictioner.cpp
+index a870795..945f28f 100644
+--- a/src/sm/page_evictioner.cpp
++++ b/src/sm/page_evictioner.cpp
+@@ -1,7 +1,8 @@
+ #include "page_evictioner.h"
+
+ #include "bf_tree.h"
++#include "zero_pid_profile.h"
+ #include "log_core.h"
+ #include "xct_logger.h"
+ #include "btree_page_h.h"
+
+@@ -111,9 +112,12 @@ bool page_evictioner_base::evict_one(bf_idx victim)
+     // We're passed the point of no return: eviction must happen no mather what
+
+     // Check if page needs to be flushed
+     bool was_dirty = cb.is_dirty();
+-    if (was_dirty && !_write_elision) { flush_dirty_page(cb); }
++    if (was_dirty && !_write_elision) {
++        zero_pid_profile::timed(zero_pid_profile::dirty_writeback, cb._pid, victim,
++                [&] { flush_dirty_page(cb); });
++    }
+     w_assert1(cb.latch().is_mine());
+
+     if (_log_evictions) {
+         Logger::log_sys<evict_page_log>(cb._pid, was_dirty, page_lsn);
+@@ -121,8 +125,10 @@ bool page_evictioner_base::evict_one(bf_idx victim)
+
+     // remove it from hashtable.
+     w_assert1(cb._pin_cnt < 0);
+     w_assert1(!cb._used);
++    // End the old traced residence before another frame can claim the PID.
++    zero_pid_profile::emit(zero_pid_profile::evict, cb._pid, victim);
+     bool removed = _bufferpool->_hashtable->remove(cb._pid);
+     w_assert1(removed);
+
+     DBG2(<< "EVICTED " << victim << " pid " << cb._pid
+diff --git a/src/sm/zero_pid_profile.h b/src/sm/zero_pid_profile.h
+new file mode 100644
+index 0000000..80a4eb7
+--- /dev/null
++++ b/src/sm/zero_pid_profile.h
+@@ -0,0 +1,173 @@
++#ifndef ZERO_PID_PROFILE_H
++#define ZERO_PID_PROFILE_H
++
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++
++using ZeroPidProfileCallback =
++    void (*)(uint32_t kind, uint32_t store, uint32_t pid, uint32_t frame,
++             uint32_t aux, uint64_t value);
++
++bool zero_native_pid_profile_start(ZeroPidProfileCallback callback) noexcept;
++bool zero_native_pid_profile_snapshot(uint32_t kind);
++bool zero_native_pid_profile_stop() noexcept;
++bool zero_native_pid_profile_catalog(uint32_t store, ZeroPidProfileCallback callback);
++
++namespace zero_pid_profile {
++enum Kind : uint32_t {
++    load = 1, create, evict, remove, start_resident, end_resident, fix,
++    wait, visit_begin, catalog, fix_begin, visit_end, split, merge, rebalance
++};
++enum FixPath : uint32_t {
++    aborted = 0, hash_hit, read_miss, swizzled, cached_root, refix, virgin
++};
++enum WaitReason : uint32_t {
++    allocate_frame = 1, no_free_frame, frame_latch, disk_read, recovery, dirty_writeback,
++    validate_frame, in_flight_read
++};
++
++extern std::atomic<ZeroPidProfileCallback> active_callback;
++
++inline bool enabled() noexcept
++{
++    return active_callback.load(std::memory_order_relaxed) != nullptr;
++}
++
++// Callback receivers must not call back into Zero or throw. Engine latches may be held.
++void deliver(Kind kind, uint32_t store, uint32_t pid, uint32_t frame,
++             uint32_t aux, uint64_t value) noexcept;
++
++inline void emit(Kind kind, uint32_t pid, uint32_t frame, uint32_t aux = 0,
++                 uint64_t value = 0, uint32_t store = 0) noexcept
++{
++    if (enabled()) { deliver(kind, store, pid, frame, aux, value); }
++}
++
++class FixTrace {
++public:
++    FixTrace(uint32_t pid, uint32_t frame = 0, bool own = true) noexcept
++        : _active(own && enabled()), _pid(pid), _frame(frame)
++    {
++        if (_active) { emit(fix_begin, _pid, _frame); }
++    }
++
++    ~FixTrace()
++    {
++        if (_active) {
++            const uint64_t counts = (uint64_t(_retries) << 32) | _probes;
++            emit(fix, _pid, _frame, _path, counts);
++        }
++    }
++
++    void probe() noexcept { if (_active) { ++_probes; } }
++    void retry() noexcept { if (_active) { ++_retries; } }
++
++    void succeed(FixPath path, uint32_t frame) noexcept
++    {
++        _path = path;
++        _frame = frame;
++    }
++
++private:
++    bool _active;
++    uint32_t _pid;
++    uint32_t _frame;
++    FixPath _path = aborted;
++    uint32_t _probes = 0;
++    uint32_t _retries = 0;
++};
++
++class WaitTrace {
++public:
++    WaitTrace(WaitReason reason, uint32_t pid, uint32_t frame) noexcept
++        : _reason(reason), _pid(pid), _frame(frame)
++    {
++        if (enabled()) { _start = Clock::now(); }
++    }
++
++    ~WaitTrace()
++    {
++        if (_start != Clock::time_point()) {
++            const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                Clock::now() - _start).count();
++            emit(wait, _pid, _frame, _reason, ns);
++        }
++    }
++
++private:
++    using Clock = std::chrono::steady_clock;
++    WaitReason _reason;
++    uint32_t _pid;
++    uint32_t _frame;
++    Clock::time_point _start;
++};
++
++template<class Operation>
++auto timed(WaitReason reason, uint32_t pid, uint32_t frame, Operation operation)
++    -> decltype(operation())
++{
++    WaitTrace trace(reason, pid, frame);
++    return operation();
++}
++
++class LatchTrace;
++extern thread_local LatchTrace* active_latch_trace;
++bool is_loading(uint32_t pid, uint32_t frame) noexcept;
++
++class LatchTrace {
++public:
++    LatchTrace(uint32_t pid, uint32_t frame, bool check_loading) noexcept
++        : _active(enabled()), _pid(pid), _frame(frame), _check_loading(check_loading)
++    {
++        if (_active) {
++            _previous = active_latch_trace;
++            active_latch_trace = this;
++            if (_check_loading) { _saw_loading = is_loading(_pid, _frame); }
++            _start = Clock::now();
++        }
++    }
++
++    ~LatchTrace()
++    {
++        if (_active) { active_latch_trace = _previous; }
++        if (_contended) {
++            const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                Clock::now() - _start).count();
++            emit(wait, _pid, _frame, _saw_loading ? in_flight_read : frame_latch, ns);
++        }
++    }
++
++    void contend() noexcept
++    {
++        _contended = true;
++        if (_check_loading && !_saw_loading) { _saw_loading = is_loading(_pid, _frame); }
++    }
++
++private:
++    using Clock = std::chrono::steady_clock;
++    bool _active;
++    uint32_t _pid;
++    uint32_t _frame;
++    bool _check_loading;
++    bool _saw_loading = false;
++    bool _contended = false;
++    LatchTrace* _previous = nullptr;
++    Clock::time_point _start;
++};
++
++inline void note_latch_contention() noexcept
++{
++    if (active_latch_trace) { active_latch_trace->contend(); }
++}
++
++template<class Operation>
++auto timed_latch(uint32_t pid, uint32_t frame, Operation operation,
++                 bool check_loading = false) -> decltype(operation())
++{
++    LatchTrace trace(pid, frame, check_loading);
++    return operation();
++}
++}
++
++#endif

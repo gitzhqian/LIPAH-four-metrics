@@ -1,0 +1,143 @@
+diff --git a/src/sm/bf_tree.cpp b/src/sm/bf_tree.cpp
+index c5cddf4..05f25f6 100644
+--- a/src/sm/bf_tree.cpp
++++ b/src/sm/bf_tree.cpp
+@@ -9,6 +9,7 @@
+ #include "bf_tree_cleaner.h"
+ #include "page_cleaner_decoupled.h"
+ #include "bf_tree.h"
++#include "zero_frame_use.h"
+
+ #include "smthread.h"
+ #include "generic_page.h"
+@@ -24,6 +25,8 @@
+ #include <ostream>
+ #include <limits>
+ #include <algorithm>
++#include <atomic>
++#include <memory>
+
+ #include "sm_options.h"
+ #include "latch.h"
+@@ -39,6 +42,76 @@ thread_local unsigned bf_tree_m::_fix_cnt = 0;
+ thread_local unsigned bf_tree_m::_hit_cnt = 0;
+ thread_local SprIterator bf_tree_m::_localSprIter;
+
++namespace {
++struct FrameUseProfile {
++    explicit FrameUseProfile(const bf_tree_m& buffer_pool)
++        : pool(&buffer_pool),
++          counts(new std::atomic<uint8_t>[pool->get_block_cnt()])
++    {
++    }
++
++    const bf_tree_m* pool;
++    std::unique_ptr<std::atomic<uint8_t>[]> counts;
++};
++
++// Released by the tracked pool after its workers stop.
++FrameUseProfile* frame_use_profile = nullptr;
++std::atomic<FrameUseProfile*> active_frame_use_profile{nullptr};
++
++// Admission sites hold the selected frame's exclusive latch.
++void record_frame_occupation(const bf_tree_m* pool, bf_idx idx)
++{
++    auto* profile = active_frame_use_profile.load(std::memory_order_acquire);
++    if (profile && profile->pool == pool) {
++        auto& count = profile->counts[idx];
++        const auto previous = count.load(std::memory_order_relaxed);
++        if (previous < 2) {
++            count.store(previous + 1, std::memory_order_relaxed);
++        }
++    }
++}
++}
++
++bool zero_native_frame_use_start()
++{
++    auto* pool = smlevel_0::bf;
++    if (!pool || active_frame_use_profile.load(std::memory_order_acquire)) {
++        return false;
++    }
++    if (frame_use_profile && frame_use_profile->pool != pool) {
++        return false;
++    }
++    if (!frame_use_profile) {
++        frame_use_profile = new FrameUseProfile(*pool);
++    }
++
++    // Frame 0 is reserved by Zero and is not part of the usable pool.
++    for (bf_idx idx = 1; idx < pool->get_block_cnt(); ++idx) {
++        frame_use_profile->counts[idx].store(pool->get_cb(idx).is_in_use() ? 1 : 0,
++                                            std::memory_order_relaxed);
++    }
++    active_frame_use_profile.store(frame_use_profile, std::memory_order_release);
++    return true;
++}
++
++bool zero_native_frame_use_read(uint64_t& unused, uint64_t& used_once,
++                                uint64_t& reused)
++{
++    auto* profile = active_frame_use_profile.exchange(nullptr, std::memory_order_acq_rel);
++    if (!profile || profile->pool != smlevel_0::bf) {
++        return false;
++    }
++
++    uint64_t totals[3] = {};
++    for (bf_idx idx = 1; idx < profile->pool->get_block_cnt(); ++idx) {
++        ++totals[profile->counts[idx].load(std::memory_order_relaxed)];
++    }
++    unused = totals[0];
++    used_once = totals[1];
++    reused = totals[2];
++    return true;
++}
++
+ // lots of help from Wikipedia here!
+ int64_t w_findprime(int64_t min)
+ {
+@@ -243,6 +316,11 @@ void bf_tree_m::shutdown()
+
+ bf_tree_m::~bf_tree_m()
+ {
++    if (frame_use_profile && frame_use_profile->pool == this) {
++        active_frame_use_profile.store(nullptr, std::memory_order_release);
++        delete frame_use_profile;
++        frame_use_profile = nullptr;
++    }
+     if (_control_blocks != NULL) {
+         char* buf = reinterpret_cast<char*>(_control_blocks) - sizeof(bf_tree_cb_t);
+
+@@ -674,6 +752,7 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
+             // because do_recovery might be false, i.e., due to bulk fetch
+             // with GenericPageIterator or when prefetching pages).
+             cb.set_check_recovery(true);
++            record_frame_occupation(this, idx);
+
+             w_assert1(_is_active_idx(idx));
+             w_assert1(cb.latch().is_mine());
+@@ -877,6 +956,7 @@ void bf_tree_m::prefetch_pages(PageID first, unsigned count)
+             // cb.set_check_recovery(true);
+
+             if (media_failure) { cb.pin_for_restore(); }
++            record_frame_occupation(this, idx);
+         }
+         else { _add_free_block(idx); }
+
+diff --git a/src/sm/zero_frame_use.h b/src/sm/zero_frame_use.h
+new file mode 100644
+index 0000000..7074b31
+--- /dev/null
++++ b/src/sm/zero_frame_use.h
+@@ -0,0 +1,11 @@
++#ifndef ZERO_FRAME_USE_H
++#define ZERO_FRAME_USE_H
++
++#include <cstdint>
++
++// Begin and end the window with workload threads quiescent.
++bool zero_native_frame_use_start();
++bool zero_native_frame_use_read(uint64_t& unused, uint64_t& used_once,
++                                uint64_t& reused);
++
++#endif

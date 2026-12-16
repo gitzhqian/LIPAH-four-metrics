@@ -1,0 +1,74 @@
+diff --git a/src/sm/bf_tree.cpp b/src/sm/bf_tree.cpp
+--- a/src/sm/bf_tree.cpp
++++ b/src/sm/bf_tree.cpp
+@@ -875,4 +875,12 @@
+             }
+             w_assert1(is_swizzled(page));
++
++            // A cursor or prefetch can load this page without this parent.
++            // Record the owner of the encoded slot before publishing it.
++            const bf_idx owner = parent - _buffer;
++            if (!_hashtable->update(pid, bf_idx_pair(idx, owner))) {
++                cb._swizzled.store(false, std::memory_order_release);
++                return RCOK;
++            }
+
+             // Replace pointer with swizzled version
+diff --git a/src/sm/page_evictioner.cpp b/src/sm/page_evictioner.cpp
+--- a/src/sm/page_evictioner.cpp
++++ b/src/sm/page_evictioner.cpp
+@@ -250,4 +250,7 @@
+                 // (requires unswizzling, which is not supported)
+                 // || (p.tag() == t_btree_p && !p.is_leaf())
++                // A swizzled child relies on this parent staying resident.
++                || (_swizzling_enabled && p.tag() == t_btree_p &&
++                    _bufferpool->has_swizzled_child(idx))
+                 // ... B-tree root pages
+                 // (note, single-node B-tree is both root and leaf)
+@@ -281,7 +284,6 @@
+ bool page_evictioner_base::unswizzle_and_update_emlsn(bf_idx idx)
+ {
+-    if (!_maintain_emlsn && !_swizzling_enabled) { return true; }
+-
+     bf_tree_cb_t& cb = _bufferpool->get_cb(idx);
++    if (!_maintain_emlsn && (!_swizzling_enabled || !cb._swizzled)) { return true; }
+     w_assert1(cb.latch().is_mine());
+
+@@ -292,5 +294,5 @@
+     bf_idx_pair idx_pair;
+     bool found = _bufferpool->_hashtable->lookup(pid, idx_pair);
+-    w_assert1(found);
++    if (!found || idx_pair.first != idx) { return false; }
+
+     bf_idx parent_idx = idx_pair.second;
+@@ -314,5 +316,8 @@
+     /* Look for emlsn slot on parent (must be found because parent pointer is
+      * kept consistent at all times). */
+-    w_assert1(_bufferpool->_is_active_idx(parent_idx));
++    if (!_bufferpool->_is_active_idx(parent_idx)) {
++        parent_cb.latch().latch_release();
++        return false;
++    }
+     generic_page *parent = &_bufferpool->_buffer[parent_idx];
+     btree_page_h parent_h;
+@@ -328,5 +333,8 @@
+         child_slotid = _bufferpool->find_page_id_slot(parent, pid);
+     }
+-    w_assert1 (child_slotid != GeneralRecordIds::INVALID);
++    if (child_slotid == GeneralRecordIds::INVALID) {
++        parent_cb.latch().latch_release();
++        return false;
++    }
+
+     //==========================================================================
+@@ -334,6 +342,8 @@
+     //==========================================================================
+     if (_swizzling_enabled && cb._swizzled) {
+-        bool ret = _bufferpool->unswizzle(parent, child_slotid);
+-        w_assert0(ret);
++        if (!_bufferpool->unswizzle(parent, child_slotid)) {
++            parent_cb.latch().latch_release();
++            return false;
++        }
+         w_assert1(!cb._swizzled);
+     }

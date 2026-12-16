@@ -1,0 +1,42 @@
+
+# Rust
+target/
+**/target/
+
+# CMake
+build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+
+# Compiled files
+/bin/
+*.o
+*.a
+*.so
+*.so.*
+verified-binaries.sha256
+
+# Experiment results
+results-four/
+*.log
+*.dataset
+*.tar.gz
+*.tar.xz
+*.zip
+core
+core.*
+
+# Python
+__pycache__/
+*.pyc
+
+# Editor
+.vscode/
+.idea/
+
+# Credentials
+.env
+.env.*
+*.pem
+*.key
