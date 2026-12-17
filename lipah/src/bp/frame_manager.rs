@@ -308,7 +308,7 @@ impl<E: EvictionPolicy> FrameManager<E> {
     /// Pop from the free-list hint, latch, validate the frame is actually
     /// empty. Skips latch failures and stale entries silently.
     pub fn choose_victim(&self) -> Option<FrameWriteGuard<E>> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::AllocInit);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
         while let Ok(idx) = self.free_list.pop() {
             if let Some(guard) = self.try_get_write_guard(idx, false) {
                 if guard.page_key().is_none() {
@@ -443,8 +443,12 @@ impl<E: EvictionPolicy> FrameManager<E> {
                 life(Life::Evict, ProfilePageId::native(pk), idx, 0);
                 on_evict(&pk, idx);
             }
-            let _cost_reclaim = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reclaim);
-            g.set_page_key(None);
+            let _cost_reclaim = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+            {
+                #[cfg(feature="bp_predicache")]
+                let _reverse_ref = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
+                g.set_page_key(None);
+            }
             g.evict_info().reset();
             // Publish the free index after releasing the frame latch. A
             // racing allocator would otherwise pop and discard the index.

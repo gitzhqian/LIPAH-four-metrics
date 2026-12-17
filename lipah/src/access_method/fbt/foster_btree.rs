@@ -622,7 +622,7 @@ impl InnerVal {
 
     pub fn to_bytes(&self) -> [u8; 8] {
         #[cfg(not(feature = "no_bp_hint"))]
-        let _hint_init = pt::time_phase(pt::Phase::ReferenceInit);
+        let _hint_init = pt::time_phase(pt::Phase::Reference);
         let mut bytes = [0; 8];
         bytes[0..4].copy_from_slice(&self.page_id.to_be_bytes());
         bytes[4..8].copy_from_slice(&self.frame_id.to_be_bytes());
@@ -860,7 +860,7 @@ fn fix_frame_id<T: EvictionPolicy>(
     }
     #[cfg(not(feature = "no_bp_hint"))]
     {
-        let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::ReferenceUpdate);
+        let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
         match this.try_upgrade(false) {
             Ok(mut write_guard) => {
                 let val = InnerVal::new_with_frame_id(
@@ -1990,13 +1990,13 @@ impl<T: MemPool> FosterBtree<T> {
         {
             // Use the hint to speculatively find the page that contains the key.
             if let Some(hint) = &_hint {
-                if { let _v=pt::time_phase(pt::Phase::ReferenceValidate); !self.mem_pool.is_in_mem(*hint) } {
+                if { let _v=pt::time_phase(pt::Phase::Validate); !self.mem_pool.is_in_mem(*hint) } {
                     // If the hinted page is not in the buffer pool, we fall back to the normal traversal
                     // to avoid reading unnecessary pages from the disk.
                     return self.traverse_to_leaf_for_read_from(key, self.root_key);
                 }
                 let page = self.read_page(*hint);
-                let _hint_check=pt::time_phase(pt::Phase::ReferenceValidate);
+                let _hint_check=pt::time_phase(pt::Phase::Validate);
                 // Check if
                 // 1. The page is valid
                 // 2. The page is a leaf
@@ -2143,7 +2143,7 @@ impl<T: MemPool> FosterBtree<T> {
                 let mut attempts = 0;
                 loop {
                     let page = self.read_page(*hint);
-                    let _hint_check=pt::time_phase(pt::Phase::ReferenceValidate);
+                    let _hint_check=pt::time_phase(pt::Phase::Validate);
                     // Check if
                     // 1. The page is valid
                     // 2. The page is a leaf
@@ -3175,7 +3175,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
             return false; // No hint set
         }
 
-        let _validate = pt::time_phase(pt::Phase::ReferenceValidate);
+        let _validate = pt::time_phase(pt::Phase::Validate);
         let sib_key = PageFrameKey::new_with_frame_id(self.btree.c_key, sib_page_id, sib_frame_id);
 
         // Only try if the page is in memory — avoid triggering disk I/O for a hint.
@@ -3215,7 +3215,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
         next_page_id: PageId,
         next_frame_id: u32,
     ) {
-        let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::ReferenceUpdate);
+        let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
         let old_key = PageFrameKey::new_with_frame_id(self.btree.c_key, old_page_id, old_frame_id);
         if !self.btree.mem_pool.is_in_mem(old_key) {
             return;

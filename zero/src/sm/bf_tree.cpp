@@ -48,18 +48,7 @@ thread_local SprIterator bf_tree_m::_localSprIter;
 namespace pt = zero_pid_profile;
 namespace wt = zero_worker_time;
 
-std::atomic<bool> wt::enabled{false};
-thread_local uint32_t wt::active_categories = 0;
-
-void zero_native_worker_time_set_enabled(bool enable) noexcept
-{
-    wt::enabled.store(enable, std::memory_order_relaxed);
-}
-
-void wt::emit(bool begin, Category category) noexcept
-{
-    pt::emit(begin ? pt::worker_time_begin : pt::worker_time_end, 0, 0, category);
-}
+#include "zero_cost7.inc"
 
 std::atomic<ZeroPidProfileCallback> pt::active_callback{nullptr};
 thread_local pt::LatchTrace* pt::active_latch_trace = nullptr;
@@ -70,6 +59,7 @@ std::atomic<std::atomic<uint32_t>*> pid_load_slots{nullptr};
 
 void mark_pid_read(bf_idx frame, uint32_t encoded_pid) noexcept
 {
+    wt::Scope tracking72(wt::wait);
     if (encoded_pid != 0 && !pt::enabled()) { return; }
     auto* slots = pid_load_slots.load(std::memory_order_acquire);
     if (slots) { slots[frame].store(encoded_pid, std::memory_order_release); }
@@ -85,6 +75,7 @@ bool pt::is_loading(uint32_t pid, uint32_t frame) noexcept
 void pt::deliver(Kind kind, uint32_t store, uint32_t pid, uint32_t frame,
                  uint32_t aux, uint64_t value) noexcept
 {
+    wt::Scope exclude_callback(wt::wait, wt::current != nullptr);
     pid_callbacks_inflight.fetch_add(1);
     auto callback = active_callback.load();
     if (callback) { callback(kind, store, pid, frame, aux, value); }
@@ -522,6 +513,7 @@ bf_idx bf_tree_m::lookup_parent(PageID pid) const
 {
     bf_idx idx = 0;
     bf_idx_pair p;
+    wt::Scope table7(wt::translation);
     if (_hashtable->lookup(pid, p)) {
         idx = p.second;
     }
@@ -532,6 +524,7 @@ bf_idx bf_tree_m::lookup(PageID pid) const
 {
     bf_idx idx = 0;
     bf_idx_pair p;
+    wt::Scope table7(wt::translation);
     if (_hashtable->lookup(pid, p)) {
         idx = p.first;
     }
@@ -540,7 +533,7 @@ bf_idx bf_tree_m::lookup(PageID pid) const
 
 w_rc_t bf_tree_m::_grab_free_block(bf_idx& ret, PageID requested_pid)
 {
-    wt::Scope management(wt::alloc_init);
+    wt::Scope management(wt::allocation);
     ret = 0;
 
     using namespace std::chrono;
@@ -632,7 +625,7 @@ void bf_tree_m::check_warmup_done()
 
 void bf_tree_m::_add_free_block(bf_idx idx)
 {
-    wt::Scope management(wt::reclaim);
+    wt::Scope management(wt::allocation);
     CRITICAL_SECTION(cs, &_freelist_lock);
     w_assert1(idx != FREELIST_HEAD);
     w_assert1(!get_cb(idx)._used);
@@ -760,11 +753,14 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
                                    bool only_if_hit, bool do_recovery,
                                    lsn_t emlsn, pt::FixTrace* root_trace)
 {
-    wt::Scope management(wt::other);
+    // Charge named buffer operations only, never the whole fix.
     stopwatch_t timer;
 
-    if (is_swizzled_pointer(pid)) {
-        wt::Scope translation(wt::reference_validate);
+    wt::Scope tag7(wt::validate);
+    const bool encoded7 = is_swizzled_pointer(pid);
+    tag7.finish();
+    if (encoded7) {
+        wt::Scope translation(wt::translation);
         w_assert1(!virgin_page);
         // Swizzled pointer traversal only valid with latch coupling (i.e.,
         // parent must also have been fixed)
@@ -796,9 +792,11 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
 
         page = &(_buffer[idx]);
         translation.finish();
-        cb.inc_ref_count();
-        _evictioner->ref(idx);
-        if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+        { wt::Scope pin72(wt::other);
+          cb.inc_ref_count();
+          _evictioner->ref(idx);
+          if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+        }
 
         INC_TSTAT(bf_fix_cnt);
         INC_TSTAT(bf_hit_cnt);
@@ -834,13 +832,14 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
         auto path = pt::hash_hit;
         trace.probe();
         {
-            wt::Scope jump(wt::jump);
+            wt::Scope jump(wt::translation);
             if (_hashtable->lookup(pid, p)) {
                 idx = p.first;
             }
         }
+        wt::Scope parent_check(wt::validate);
         if (idx != 0 && parent && p.second != parent - _buffer) {
-            wt::Scope repair(wt::reference_update);
+            wt::Scope repair(wt::mapping);
             // need to update parent pointer
             p.second = parent - _buffer;
             _hashtable->update(pid, p);
@@ -854,6 +853,7 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
         // even if a failure occurred and we missed it here, because vol_t
         // still operates normally even during the failure (remember, we
         // just simulate a media failure)
+        parent_check.finish();
         bool media_failure = is_media_failure(pid);
 
         if (idx == 0)
@@ -880,7 +880,7 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
             // nobody will access this page until we're done
             w_rc_t check_rc = pt::timed_latch(pid, idx, [&] {
                 return cb.latch().latch_acquire(LATCH_EX, timeout_t::WAIT_IMMEDIATE);
-            });
+            }, false, zero_worker_time::mapping);
             if (check_rc.is_error())
             {
                 trace.retry();
@@ -894,12 +894,13 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
             const bool reading = !virgin_page && !_no_db_mode;
             // Make same-PID loading observable before publishing the mapping.
             if (reading) { mark_pid_read(idx, pid + 1); }
-            wt::Scope publish(wt::mapping_insert);
+            wt::Scope publish(wt::mapping);
             bool registered = _hashtable->insert_if_not_exists(pid,
                     bf_idx_pair(idx, parent_idx));
             publish.finish();
             if (!registered) {
                 trace.retry();
+                wt::Scope cancel(wt::mapping);
                 if (reading) { mark_pid_read(idx, 0); }
                 cb.latch().latch_release();
                 _add_free_block(idx);
@@ -925,14 +926,14 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
                 path = pt::read_miss;
                 W_DO(pt::timed(pt::disk_read, pid, idx,
                         [&] { return _read_page(pid, cb, from_backup); }, false));
-                wt::Scope init(wt::alloc_init);
+                wt::Scope init(wt::allocation);
                 cb.init(pid, page->lsn);
                 if (from_backup) { cb.pin_for_restore(); }
             }
             else {
                 path = pt::virgin;
                 // initialize contents of virgin page
-                wt::Scope init(wt::alloc_init);
+                wt::Scope init(wt::allocation);
                 cb.init(pid, lsn_t::null);
                 ::memset(page, 0, sizeof(generic_page));
                 page->pid = pid;
@@ -979,7 +980,7 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
 
             // Grab latch in the mode requested by user (or in EX if we might
             // have to recover this page)
-            wt::Scope translation(wt::translation);
+            wt::Scope translation(wt::validate);
             latch_mode_t temp_mode = cb._check_recovery ? LATCH_EX : mode;
             W_DO(pt::timed_latch(pid, idx, [&] {
                 return cb.latch().latch_acquire(temp_mode, conditional ?
@@ -994,6 +995,7 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
             if (page_was_evicted || check_recovery_changed || wait_for_restore)
             {
                 trace.retry();
+                wt::Scope release(wt::other);
                 cb.latch().latch_release();
                 continue;
             }
@@ -1001,9 +1003,9 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
             w_assert1(_is_active_idx(idx));
             page = &(_buffer[idx]);
             translation.finish();
-            cb.inc_ref_count();
-            if (mode == LATCH_EX) {
-                cb.inc_ref_count_ex();
+            { wt::Scope pin72(wt::other);
+              cb.inc_ref_count();
+              if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
             }
 
             w_assert1(cb.latch().held_by_me());
@@ -1012,7 +1014,7 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
             DBG(<< "Fixed page " << pid << " (hit) to frame " << idx);
         }
 
-        _evictioner->ref(idx);
+        { wt::Scope pin72(wt::other); _evictioner->ref(idx); }
         INC_TSTAT(bf_fix_cnt);
         _fix_cnt++;
 
@@ -1036,12 +1038,16 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
         // downgrade latch if necessary
         if (cb.latch().mode() != mode) {
             w_assert1(mode == LATCH_SH && cb.latch().mode() == LATCH_EX);
+            wt::Scope downgrade_ref(wt::other);
             cb.latch().downgrade();
         }
 
         trace.succeed(path, idx);
-        if (!cb._swizzled && _enable_swizzling && parent) {
-            wt::Scope establish(wt::reference_init);
+        wt::Scope test_ref7(wt::validate);
+        const bool install_ref7 = !cb._swizzled && _enable_swizzling && parent;
+        test_ref7.finish();
+        if (install_ref7) {
+            wt::Scope establish(wt::reference);
             if (!is_swizzled(parent)) { return RCOK; }
             w_assert1(!cb._check_recovery);
             w_assert1(!get_cb(parent - _buffer)._check_recovery);
@@ -1073,7 +1079,10 @@ w_rc_t bf_tree_m::fix(generic_page* parent, generic_page*& page,
             // A cursor or prefetch can load this page without this parent.
             // Record the owner of the encoded slot before publishing it.
             const bf_idx owner = parent - _buffer;
-            if (!_hashtable->update(pid, bf_idx_pair(idx, owner))) {
+            wt::Scope owner_map(wt::mapping);
+            const bool updated7 = _hashtable->update(pid, bf_idx_pair(idx, owner));
+            owner_map.finish();
+            if (!updated7) {
                 cb._swizzled.store(false, std::memory_order_release);
                 return RCOK;
             }
@@ -1107,10 +1116,10 @@ rc_t bf_tree_m::_read_page(PageID pid, bf_tree_cb_t& cb, bool from_backup)
     }
     mark_pid_read(get_idx(&cb), 0);
     if (rc.is_error()) {
-        wt::Scope unlink_map(wt::mapping_remove);
+        wt::Scope unlink_map(wt::mapping);
         _hashtable->remove(pid);
-        unlink_map.finish();
         cb.latch().latch_release();
+        unlink_map.finish();
         _add_free_block(get_idx(&cb));
     }
     return rc;
@@ -1152,6 +1161,7 @@ void bf_tree_m::prefetch_pages(PageID first, unsigned count)
         while (true) {
             W_COERCE(_grab_free_block(idx, first + i));
             auto& cb = get_cb(idx);
+            wt::Scope lock(wt::mapping);
             w_rc_t check_rc = cb.latch().latch_acquire(LATCH_EX,
                     timeout_t::WAIT_IMMEDIATE);
             if (check_rc.is_error()) { _add_free_block(idx); }
@@ -1172,11 +1182,13 @@ void bf_tree_m::prefetch_pages(PageID first, unsigned count)
         auto& cb = *get_cb(frames[i]);
         auto idx = get_idx(&cb);
 
+        wt::Scope publish(wt::mapping);
         constexpr bf_idx parent_idx = 0;
         bool registered = _hashtable->insert_if_not_exists(pid,
                 bf_idx_pair(idx, parent_idx));
 
         if (registered) {
+            wt::Scope init(wt::allocation);
             cb.init(pid, frames[i]->lsn);
             // cb.set_check_recovery(true);
 
@@ -1257,7 +1269,7 @@ void bf_tree_m::unpin_for_refix(bf_idx idx) {
 
 void bf_tree_m::switch_parent(PageID pid, generic_page* parent)
 {
-    wt::Scope management(wt::reference_update);
+    wt::Scope management(wt::reference);
 #if W_DEBUG_LEVEL > 0
     // Given PID must actually be an entry in the parent
     general_recordid_t child_slotid = find_page_id_slot(parent, pid);
@@ -1273,7 +1285,9 @@ void bf_tree_m::switch_parent(PageID pid, generic_page* parent)
     w_assert1(!is_swizzled_pointer(pid));
 
     bf_idx_pair p;
+    wt::Scope find_parent7(wt::translation);
     bool found = _hashtable->lookup(pid, p);
+    find_parent7.finish();
     // if page is not cached, there is nothing to update
     if (!found) { return; }
 
@@ -1284,6 +1298,7 @@ void bf_tree_m::switch_parent(PageID pid, generic_page* parent)
             << " from " << p.second);
     if (parent_idx != p.second) {
         p.second = parent_idx;
+        wt::Scope update_map7(wt::mapping);
         found = _hashtable->update(pid, p);
     }
 
@@ -1357,7 +1372,7 @@ bool bf_tree_m::has_swizzled_child(bf_idx node_idx) {
 bool bf_tree_m::unswizzle(generic_page* parent, general_recordid_t child_slot, bool apply,
         PageID* ret_pid)
 {
-    wt::Scope release_ref(apply ? wt::reference_remove : wt::reference_validate);
+    wt::Scope release_ref(apply ? wt::reference : wt::validate);
     bf_idx parent_idx = parent - _buffer;
     bf_tree_cb_t &parent_cb = get_cb(parent_idx);
     // CS TODO: foster parent of a node created during a split will not have a
@@ -1493,7 +1508,7 @@ w_rc_t bf_tree_m::_sx_update_child_emlsn(btree_page_h &parent, general_recordid_
 }
 
 void bf_tree_m::_delete_block(bf_idx idx) {
-    wt::Scope management(wt::reclaim);
+    wt::Scope management(wt::allocation);
     w_assert1(_is_active_idx(idx));
     bf_tree_cb_t &cb = get_cb(idx);
     w_assert1(cb._pin_cnt == 0);
@@ -1503,7 +1518,7 @@ void bf_tree_m::_delete_block(bf_idx idx) {
 
     DBGOUT1(<<"delete block: remove page pid = " << cb._pid);
     pt::emit(pt::remove, cb._pid, idx);
-    wt::Scope unlink_map(wt::mapping_remove);
+    wt::Scope unlink_map(wt::mapping);
     bool removed = _hashtable->remove(cb._pid);
     unlink_map.finish();
     w_assert1(removed);
@@ -1566,6 +1581,7 @@ bf_idx bf_tree_m::get_root_page_idx(StoreID store) {
 
 w_rc_t bf_tree_m::refix_direct (generic_page*& page, bf_idx
                                        idx, latch_mode_t mode, bool conditional) {
+
     wt::Scope translation(wt::translation);
     bf_tree_cb_t &cb = get_cb(idx);
     pt::FixTrace trace(cb._pid, idx);
@@ -1578,9 +1594,11 @@ w_rc_t bf_tree_m::refix_direct (generic_page*& page, bf_idx
     translation.finish();
     // cb.pin();
     DBG(<< "Refix direct of " << idx << " set pin cnt to " << cb._pin_cnt);
-    cb.inc_ref_count();
-    _evictioner->ref(idx);
-    if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+    { wt::Scope pin72(wt::other);
+      cb.inc_ref_count();
+      _evictioner->ref(idx);
+      if (mode == LATCH_EX) { cb.inc_ref_count_ex(); }
+    }
     trace.succeed(pt::refix, idx);
     return RCOK;
 }
@@ -1599,15 +1617,18 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
                                    latch_mode_t mode, bool conditional,
                                    bool virgin)
 {
-    wt::Scope management(wt::other);
+    // Charge named buffer operations only, never the whole fix.
     w_assert1(store != 0);
 
     bf_idx idx;
     {
-        wt::Scope translation(wt::reference_validate);
+        wt::Scope translation(wt::translation);
         idx = _root_pages[store];
     }
-    if (!_is_valid_idx(idx)) {
+    wt::Scope root_check(wt::validate);
+    const bool invalid_root7 = !_is_valid_idx(idx);
+    root_check.finish();
+    if (invalid_root7) {
         // Load root page
         PageID root_pid = smlevel_0::vol->get_store_root(store);
         pt::FixTrace trace(root_pid);
@@ -1616,7 +1637,7 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
         bf_idx_pair p;
         trace.probe();
         {
-            wt::Scope jump(wt::jump);
+            wt::Scope jump(wt::translation);
             bool found = _hashtable->lookup(root_pid, p);
             w_assert0(found);
             idx = p.first;
@@ -1625,7 +1646,7 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
         w_assert1(!get_cb(idx)._check_recovery);
 
         // if (_enable_swizzling) {
-            wt::Scope assign_root(wt::reference_init);
+            wt::Scope assign_root(wt::reference);
             // Swizzle pointer to root in _root_pages array
             bool old_value = false;
             if (!std::atomic_compare_exchange_strong(&(get_cb(idx)._swizzled),
@@ -1666,7 +1687,7 @@ w_rc_t bf_tree_m::fix_root (generic_page*& page, StoreID store,
 
 void bf_tree_m::unfix(const generic_page* p, bool evict)
 {
-    wt::Scope management(wt::other);
+    wt::Scope management(evict ? wt::reference : wt::other);
     uint32_t idx = p - _buffer;
     w_assert1 (_is_active_idx(idx));
     bf_tree_cb_t &cb = get_cb(idx);
@@ -1677,7 +1698,7 @@ void bf_tree_m::unfix(const generic_page* p, bool evict)
         }
         w_assert0(cb.latch().is_mine());
         pt::emit(pt::evict, p->pid, idx, 1);
-        wt::Scope unlink_map(wt::mapping_remove);
+        wt::Scope unlink_map(wt::mapping);
         bool removed = _hashtable->remove(p->pid);
         unlink_map.finish();
         w_assert1(removed);
@@ -1799,6 +1820,7 @@ latch_mode_t bf_tree_m::latch_mode(const generic_page* p) {
 }
 
 void bf_tree_m::downgrade_latch(const generic_page* p) {
+    wt::Scope latch(wt::other);
     uint32_t idx = p - _buffer;
     w_assert1 (_is_active_idx(idx));
     bf_tree_cb_t &cb = get_cb(idx);
@@ -1807,6 +1829,7 @@ void bf_tree_m::downgrade_latch(const generic_page* p) {
 }
 
 bool bf_tree_m::upgrade_latch_conditional(const generic_page* p) {
+    wt::Scope latch(wt::other);
     uint32_t idx = p - _buffer;
     w_assert1 (_is_active_idx(idx));
     bf_tree_cb_t &cb = get_cb(idx);

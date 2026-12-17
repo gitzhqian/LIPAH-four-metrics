@@ -122,6 +122,8 @@ with (suite / "coverage.csv").open("w", newline="") as stream:
         case = key(plan)
         if case in completed:
             out.writerow((*case, "completed", "four_metrics_checked"))
+        elif case in started and case[1]=="zero-on" and status=="0" and (suite/"timer-control.log").is_file():
+            out.writerow((*case,"completed","timer_control_only"))
         elif case in started:
             out.writerow((*case, "failed", f"runner_exit_{status}; see launch/build/load/run logs"))
         else:
@@ -180,6 +182,9 @@ engine() {
     "$@")
   if [[ $phase == run && -n $monitor_interval ]]; then
     args+=(--monitor-interval-s "$monitor_interval")
+  fi
+  if [[ $backend == vmcache && $phase == run ]]; then
+    args=(bash "$script_dir/vm-pmu.sh" "$case_dir" "${args[@]}")
   fi
   local -a timing=()
   if [[ $phase == run && -x /usr/bin/time ]]; then
@@ -258,6 +263,11 @@ run_case() {
     fail "measurement failed, see $case_dir/run.log"
   fi
   rm -rf -- "$copy"
+  if [[ $backend == zero-on && ${COST71_ZERO_TIMERS:-on} == off ]]; then
+    grep -Fxq 'cost71 zero_timers=off diagnostic_only' "$case_dir/run.log" || fail 'counter mode mismatch'
+    grep '^tpcc_metrics ' "$case_dir/run.log" >> "$suite/timer-control.log"
+    return
+  fi
   python3 "$script_dir/check-four.py" "$case_dir/profile" "$suite/summary.csv" "$backend" "$cc" "$count" "$repetition" "$duration" "$run_buffer_mib" "$workers"
 
 }
@@ -289,4 +299,4 @@ while IFS=, read -r count backend repetition; do
   previous_count=$count
 done < "$suite/planned.csv"
 
-printf 'Summary %s\n' "$suite/summary.csv"
+if [[ -f "$suite/summary.csv" ]]; then echo "Summary $suite/summary.csv"; else echo "Control $suite/timer-control.log"; fi

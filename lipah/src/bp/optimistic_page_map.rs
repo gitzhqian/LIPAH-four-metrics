@@ -23,7 +23,7 @@ const MAX_WRITE_SPIN: u32 = 1_000_000;
 fn load_validation_version(bucket: &Bucket) -> u64 {
     // Reading a version is validation work. The contended slow path
     // accounts for the time spent waiting to acquire the bucket.
-    let _translation = pt::time_phase(pt::Phase::Translation);
+    let _validation = pt::time_phase(pt::Phase::Validate);
     bucket.version.load(Ordering::Acquire)
 }
 
@@ -159,7 +159,7 @@ impl OptimisticPageMap {
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
         for _ in 0..MAX_READ_RETRIES {
-            let v1 = bucket.version.load(Ordering::Acquire);
+            let v1 = load_validation_version(bucket);
             if Bucket::is_locked(v1) {
                 continue;
             }
@@ -175,7 +175,7 @@ impl OptimisticPageMap {
                     Self::lookup_chain(&bucket.chain_head, key, &guard)
                 }
             };
-            let v2 = bucket.version.load(Ordering::Acquire);
+            let v2 = load_validation_version(bucket);
             if v1 == v2 {
                 return result;
             }
@@ -212,10 +212,10 @@ impl OptimisticPageMap {
         // so the extra cost is acceptable.
         let mut blocked = None;
         while !bucket.try_lock() {
-            blocked.get_or_insert_with(||pt::wait(pt::Wait::Version));
+            blocked.get_or_insert_with(pt::note_wait_only);
             std::hint::spin_loop();
         }
-        drop(blocked);
+
         let result = unsafe {
             let inlined = &*bucket.inlined.get();
             if let Some((k, v)) = inlined {
@@ -270,22 +270,21 @@ impl OptimisticPageMap {
     where
         F: FnMut(u32) -> Option<R>,
     {
+        let _lookup = pt::time_phase(pt::Phase::Translation);
         let (idx, bucket) = {
-            let _translation = pt::time_phase(pt::Phase::Translation);
             let idx = bucket_idx % self.num_buckets;
             (idx, &self.buckets[idx])
         };
         let guard = crossbeam_epoch::pin();
-        let mut version_wait = None;
+
         for _ in 0..MAX_READ_RETRIES {
             let v1 = load_validation_version(bucket);
             if Bucket::is_locked(v1) {
-                version_wait.get_or_insert_with(|| pt::wait(pt::Wait::Version));
+                pt::note_wait_only();
                 continue;
             }
-            drop(version_wait.take());
+
             let frame_id = unsafe {
-                let _jump = pt::time_phase(pt::Phase::Translation);
                 let inlined = (*bucket.inlined.get()).clone();
                 match &inlined {
                     Some((k, v)) if k == key => Some(*v),
@@ -310,7 +309,7 @@ impl OptimisticPageMap {
                 None => return None,
             }
         }
-        drop(version_wait);
+
         self.get_apply_slow(key, idx, f, &guard)
     }
 
@@ -342,7 +341,7 @@ impl OptimisticPageMap {
     {
         let bucket = &self.buckets[idx];
         if !bucket.try_lock() {
-            let _wait = pt::wait(pt::Wait::Version);
+            pt::note_wait_only();
             loop {
                 std::hint::spin_loop();
                 if bucket.try_lock() {
@@ -351,7 +350,6 @@ impl OptimisticPageMap {
             }
         }
         let frame_id = unsafe {
-            let _jump = pt::time_phase(pt::Phase::Translation);
             let inlined = &*bucket.inlined.get();
             if let Some((k, v)) = inlined {
                 if k == key {
@@ -391,16 +389,16 @@ impl OptimisticPageMap {
         frame_id: u32,
         bucket_idx: usize,
     ) -> Result<(), u32> {
-        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingInsert);
+        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
         let mut blocked = None;
         while !bucket.try_lock() {
-            blocked.get_or_insert_with(||pt::wait(pt::Wait::Version));
+            blocked.get_or_insert_with(pt::note_wait_only);
             std::hint::spin_loop();
         }
-        drop(blocked);
+
         unsafe {
             let inlined = &mut *bucket.inlined.get();
             if let Some((k, existing)) = inlined {
@@ -445,16 +443,21 @@ impl OptimisticPageMap {
     /// In-place insert at a specific bucket index (used by PT when preferred_frame differs from hash).
     #[inline]
     pub fn insert_at_bucket(&self, key: PageKey, frame_id: u32, bucket_idx: usize) {
-        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingInsert);
+        self.repair_at_bucket(key, frame_id, bucket_idx)
+    }
+
+    // Updating an existing map entry is a mapping cost too.
+    pub(crate) fn repair_at_bucket(&self, key: PageKey, frame_id: u32, bucket_idx: usize) {
+        let _mapping=pt::time_phase(pt::Phase::Mapping);
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
         let mut blocked = None;
         while !bucket.try_lock() {
-            blocked.get_or_insert_with(||pt::wait(pt::Wait::Version));
+            blocked.get_or_insert_with(pt::note_wait_only);
             std::hint::spin_loop();
         }
-        drop(blocked);
+
         unsafe {
             let inlined = &mut *bucket.inlined.get();
             if let Some((k, ref mut slot_val)) = inlined {
@@ -516,16 +519,16 @@ impl OptimisticPageMap {
     /// `insert_at_bucket` / `try_insert_at_bucket` when the translator's
     /// placement differs from OPM's internal hash.
     pub(crate) fn remove_at_bucket(&self, key: &PageKey, bucket_idx: usize) -> Option<u32> {
-        let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingRemove);
+        let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
         let mut blocked = None;
         while !bucket.try_lock() {
-            blocked.get_or_insert_with(||pt::wait(pt::Wait::Version));
+            blocked.get_or_insert_with(pt::note_wait_only);
             std::hint::spin_loop();
         }
-        drop(blocked);
+
         let result = unsafe {
             let inlined = &mut *bucket.inlined.get();
             if let Some((k, val)) = inlined.as_ref() {

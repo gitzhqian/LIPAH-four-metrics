@@ -88,8 +88,9 @@ bool page_evictioner_base::evict_one(bf_idx victim)
         return false;
     }
 
+
     // Try to atomically set pin from 0 to -1; give up if it fails
-    zero_worker_time::Scope reclaim(zero_worker_time::reclaim);
+
     if (!cb.prepare_for_eviction()) {
         cb.latch().latch_release();
         return false;
@@ -101,6 +102,7 @@ bool page_evictioner_base::evict_one(bf_idx victim)
     // single-page recovery takes care of bringing them to correct state after
     // restore.
     // bool media_failure = _bufferpool->is_media_failure() && !cb._check_recovery;
+
     lsn_t page_lsn = cb.get_page_lsn();
     bool media_failure = _bufferpool->is_media_failure(cb._pid);
     if (smlevel_0::logging_enabled && (_no_db_mode || _write_elision || cb.is_dirty() || media_failure)) {
@@ -125,12 +127,13 @@ bool page_evictioner_base::evict_one(bf_idx victim)
         Logger::log_sys<evict_page_log>(cb._pid, was_dirty, page_lsn);
     }
 
+
     // remove it from hashtable.
     w_assert1(cb._pin_cnt < 0);
     w_assert1(!cb._used);
     // End the old traced residence before another frame can claim the PID.
     zero_pid_profile::emit(zero_pid_profile::evict, cb._pid, victim);
-    zero_worker_time::Scope unlink_map(zero_worker_time::mapping_remove);
+    zero_worker_time::Scope unlink_map(zero_worker_time::mapping);
     bool removed = _bufferpool->_hashtable->remove(cb._pid);
     unlink_map.finish();
     w_assert1(removed);
@@ -179,6 +182,7 @@ void page_evictioner_base::ref(bf_idx idx)
 
 bf_idx page_evictioner_base::pick_victim()
 {
+    zero_worker_time::Scope scan(zero_worker_time::other);
     bool ignore_dirty = _write_elision || _no_db_mode;
 
      auto next_idx = [this]
@@ -227,6 +231,7 @@ bf_idx page_evictioner_base::pick_victim()
         // evictioner thread never holds any latches other than when trying to
         // evict a page.  This bug cost me 2 days of work. Anyway, it should
         // work with the check below for now.
+        zero_worker_time::Scope check_ref(zero_worker_time::other);
         if (cb.latch().held_by_me()) {
             // I (this thread) currently have the latch on this frame, so
             // obviously I should not evict it
@@ -243,12 +248,15 @@ bf_idx page_evictioner_base::pick_victim()
         w_assert1(cb.latch().is_mine());
 
         // Only evict if clock refbit is not set
+        check_ref.finish();
         if (_use_clock && _clock_ref_bits[idx]) {
             _clock_ref_bits[idx] = false;
+            zero_worker_time::Scope release(zero_worker_time::other);
             cb.latch().latch_release();
             continue;
         }
 
+        zero_worker_time::Scope eligibility(zero_worker_time::other);
         // now we hold an EX latch -- check if page qualifies for eviction
         btree_page_h p;
         p.fix_nonbufferpool_page(_bufferpool->_buffer + idx);
@@ -294,7 +302,10 @@ bf_idx page_evictioner_base::pick_victim()
 bool page_evictioner_base::unswizzle_and_update_emlsn(bf_idx idx)
 {
     bf_tree_cb_t& cb = _bufferpool->get_cb(idx);
+    zero_worker_time::Scope check7(zero_worker_time::validate);
     if (!_maintain_emlsn && (!_swizzling_enabled || !cb._swizzled)) { return true; }
+    check7.finish();
+    zero_worker_time::Scope unlink7(zero_worker_time::reference, _swizzling_enabled && cb._swizzled);
     w_assert1(cb.latch().is_mine());
 
     //==========================================================================
@@ -302,7 +313,9 @@ bool page_evictioner_base::unswizzle_and_update_emlsn(bf_idx idx)
     //==========================================================================
     PageID pid = _bufferpool->_buffer[idx].pid;
     bf_idx_pair idx_pair;
+    zero_worker_time::Scope parent_lookup7(zero_worker_time::translation);
     bool found = _bufferpool->_hashtable->lookup(pid, idx_pair);
+    parent_lookup7.finish();
     if (!found || idx_pair.first != idx) { return false; }
 
     bf_idx parent_idx = idx_pair.second;
@@ -360,6 +373,7 @@ bool page_evictioner_base::unswizzle_and_update_emlsn(bf_idx idx)
 
     //==========================================================================
     // STEP 3: Page will be evicted -- update EMLSN on parent.
+    unlink7.finish();
     //==========================================================================
     lsn_t old = parent_h.get_emlsn_general(child_slotid);
     _bufferpool->_buffer[idx].lsn = cb.get_page_lsn();

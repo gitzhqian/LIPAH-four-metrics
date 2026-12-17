@@ -19,8 +19,7 @@ bool zero_native_pid_profile_catalog(uint32_t store, ZeroPidProfileCallback call
 namespace zero_pid_profile {
 enum Kind : uint32_t {
     load = 1, create, evict, remove, start_resident, end_resident, fix,
-    wait, visit_begin, catalog, fix_begin, visit_end, split, merge, rebalance,
-    worker_time_begin, worker_time_end
+    wait, visit_begin, catalog, fix_begin, visit_end, split, merge, rebalance
 };
 enum FixPath : uint32_t {
     aborted = 0, hash_hit, read_miss, swizzled, cached_root, refix, virgin
@@ -44,6 +43,7 @@ void deliver(Kind kind, uint32_t store, uint32_t pid, uint32_t frame,
 inline void emit(Kind kind, uint32_t pid, uint32_t frame, uint32_t aux = 0,
                  uint64_t value = 0, uint32_t store = 0) noexcept
 {
+    zero_worker_time::Scope pause72(zero_worker_time::wait, zero_worker_time::current != nullptr);
     if (enabled()) { deliver(kind, store, pid, frame, aux, value); }
 }
 
@@ -137,14 +137,13 @@ public:
     {
         if (_active) { active_latch_trace = _previous; }
         if (_contended) {
-            _worker_time.finish();
             emit(wait, _pid, _frame, _saw_loading ? in_flight_read : frame_latch, 0);
         }
     }
 
     void contend() noexcept
     {
-        if (!_contended) { _worker_time.start(); }
+        // Keep wall time in the caller’s latch phase, including contention.
         _contended = true;
         if (_check_loading && !_saw_loading) { _saw_loading = is_loading(_pid, _frame); }
     }
@@ -159,19 +158,22 @@ private:
     bool _contended = false;
     LatchTrace* _previous = nullptr;
 
-    zero_worker_time::Scope _worker_time{zero_worker_time::wait, false};
+
 };
 
 inline void note_latch_contention() noexcept
 {
-    if (active_latch_trace) { active_latch_trace->contend(); }
+    if (active_latch_trace) { zero_worker_time::Scope pause72(zero_worker_time::wait); active_latch_trace->contend(); }
 }
 
 template<class Operation>
 auto timed_latch(uint32_t pid, uint32_t frame, Operation operation,
-                 bool check_loading = false) -> decltype(operation())
+                 bool check_loading = false, zero_worker_time::Category category = zero_worker_time::other) -> decltype(operation())
 {
+    // Exclude trace setup and teardown even under translation/validation.
+    zero_worker_time::Scope pause72(zero_worker_time::wait, zero_worker_time::current != nullptr);
     LatchTrace trace(pid, frame, check_loading);
+    zero_worker_time::Scope acquisition(category);
     return operation();
 }
 }

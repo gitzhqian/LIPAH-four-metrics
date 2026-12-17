@@ -296,6 +296,8 @@ impl<T: EvictionPolicy> FrameReadGuard<T> {
         if self.latch().try_upgrade() {
             self.upgraded.store(true, Ordering::Relaxed);
             if make_dirty {
+                #[cfg(feature="vmcache")]
+                let _dirty72 = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Move);
                 self.dirty().store(true, Ordering::Release);
             }
             Ok(FrameWriteGuard::<T> {
@@ -353,6 +355,8 @@ impl<T: EvictionPolicy> FrameWriteGuard<T> {
         let page = NonNull::new(page).expect("Page pointer is null");
         unsafe { meta.as_ref().latch.exclusive() };
         if make_dirty {
+            #[cfg(feature="vmcache")]
+            let _dirty72 = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Move);
             unsafe {
                 meta.as_ref().is_dirty.store(true, Ordering::Release);
             }
@@ -371,6 +375,8 @@ impl<T: EvictionPolicy> FrameWriteGuard<T> {
         let page = NonNull::new(page).expect("Page pointer is null");
         if unsafe { meta.as_ref().latch.try_exclusive() } {
             if make_dirty {
+                #[cfg(feature="vmcache")]
+                let _dirty72 = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Move);
                 unsafe {
                     meta.as_ref().is_dirty.store(true, Ordering::Release);
                 }

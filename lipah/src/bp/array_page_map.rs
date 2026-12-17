@@ -106,7 +106,7 @@ impl ArrayPageMap {
     pub(super) fn slot(&self, key: PageKey) -> ArraySlot {
         let (group, index) = Self::split_key(key);
         let segment = self.find_segment(group).unwrap_or_else(|| {
-            let _allocate=pt::time_phase(pt::Phase::AllocInit);
+            let _allocate=pt::time_phase(pt::Phase::Alloc);
             let entry = directory_entry(&self.segments, group)
                 .or_insert_with(|| Arc::new(std::array::from_fn(|_| AtomicU32::new(EMPTY))));
             let segment = Arc::clone(entry.value());
@@ -132,7 +132,7 @@ impl ArrayPageMap {
     }
 
     pub(super) fn remove_if(&self, key: PageKey, frame: u32) -> bool {
-        let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingRemove);
+        let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         let (group, index) = Self::split_key(key);
         frame != EMPTY
             && self.find_segment(group).is_some_and(|segment| {

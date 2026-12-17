@@ -11,6 +11,14 @@ def validate(root):
         with (root/'summary'/f'{name}.csv').open() as f:
             rows=list(csv.DictReader(f))
         keys=list(rows[0])[5:]
+        if name=='manage_overhead':
+            fields='alloc mapping reference move translation validate'.split()
+            check(keys==[k+'_cycles' for k in fields],'cost7 schema')
+            b=rows[0]['backend']
+            forbidden=[] if b in ('vmcache','predicache') else ['move']
+            if b in ('hash','calico','vmcache'): forbidden+=['reference','validate']
+            if b=='vmcache': forbidden+=['mapping']
+            check(all(int(r[k+'_cycles'])==0 for r in rows for k in forbidden),'unsupported cost '+b)
         data=[{k:int(r[k]) for k in keys} for r in rows]
         check(rows[0]['scope']=='total' and all(v>=0 for d in data for v in d.values()),name)
         if result:check(rows[0]['backend']==result['backend'],'backend')
@@ -25,7 +33,7 @@ def validate(root):
             check(all(int(a[k])==0 for k in ['invalid_lifecycle','unknown_routes','tsc_regressions','bugs']),'audit failed')
             check(sum(data[0].values())==int(a['catalog_plus_created'])>0,'catalogue')
         if name in ('access_method','manage_overhead'):
-            check(len(keys)==(4 if name=='access_method' else 12) and sum(data[0].values())>0,name)
+            check(len(keys)==(4 if name=='access_method' else 6) and sum(data[0].values())>0,name)
             if intervals:
                 check(rows[-1]['scope']=='drain' and all(d==sum(r[k] for r in data[1:]) for k,d in data[0].items()),'windows + drain')
     log = root.parent/('run.log' if root.name=='profile' else root.name.removesuffix('-page-access')+'.log')

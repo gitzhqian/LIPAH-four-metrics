@@ -49,19 +49,7 @@ pub enum Wait {
 
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub enum Phase {
-    AllocInit,
-    MappingInsert,
-    ReferenceInit,
-    LoadMove,
-    Translation,
-    ReferenceValidate,
-    ReferenceUpdate,
-    PageMove,
-    MappingRemove,
-    ReferenceRemove,
-    Reclaim,
-    Other,
-    Wait,
+    Alloc, Mapping, Reference, Move, Translation, Validate, Other, Wait,
 }
 
 #[cfg(not(feature = "pt_page_access"))]
@@ -95,6 +83,7 @@ mod disabled {
         None
     }
     #[inline(always)]
+    pub fn note_wait_only() {}
     pub fn wait(_: Wait) -> WaitScope {
         WaitScope
     }
@@ -122,11 +111,24 @@ mod enabled {
         },
         time::Instant,
     };
-    const CYCLES:&str="alloc_init_cycles,mapping_insert_cycles,reference_init_cycles,load_move_cycles,translation_cycles,reference_validate_cycles,reference_update_cycles,page_move_cycles,mapping_remove_cycles,reference_remove_cycles,reclaim_cycles,other_cycles";
+    const CYCLES:&str="alloc_cycles,mapping_cycles,reference_cycles,move_cycles,translation_cycles,validate_cycles";
+    #[cfg(feature="zero_backend")]
+    unsafe extern "C" {
+        fn zero7_begin(n:u64,step:u64)->i32;
+        fn zero7_stop();
+        fn zero7_collect(dst:*mut u64,count:usize)->i32;
+    }
+    #[cfg(feature="zero_backend")]
+    fn start_zero(r:&Run) {
+        if r.backend.starts_with("zero-") {
+            if std::env::var("COST71_ZERO_TIMERS").as_deref()==Ok("off") {return;}
+            assert_eq!(unsafe { zero7_begin(r.n as u64, if r.continuous {r.step} else {0}) },0);
+        }
+    }
     const PATHS: &str =
         "path_direct_no_wait,path_direct_wait,path_chasing_no_wait,path_chasing_wait";
     const RES:&str="residency_never_resident_pids,residency_continuous_pids,residency_single_cycle_pids,residency_multiple_episodes_pids";
-    const N: usize = 21; // 12 phases, 4 paths, unknown, commits, system, user, bug
+    const N: usize = 16; // 7 costs, 4 paths, unknown, commits, system, user, bug
     #[derive(Default, Clone, Copy)]
     struct State {
         frames: [u64; 2],
@@ -352,11 +354,16 @@ mod enabled {
         configured()
     }
     pub fn start() {
+        #[cfg(feature="zero_backend")]
+        if let Some(r)=RUN.get().filter(|r| !r.continuous) { start_zero(r); }
         ACTIVE.store(configured(), Relaxed)
     }
     pub fn stop() {
+        #[cfg(feature="zero_backend")]
+        if RUN.get().is_some_and(|r|r.backend.starts_with("zero-")) { unsafe { zero7_stop() }; }
         ACTIVE.store(false, Relaxed)
     }
+    pub fn measuring() -> bool { ACTIVE.load(Relaxed) }
     pub fn worker_timing_enabled() -> bool {
         configured()
     }
@@ -412,21 +419,10 @@ mod enabled {
     #[cfg(not(target_arch = "x86_64"))]
     compile_error!("pt_page_access needs x86_64 TSC");
     pub struct PhaseScope(Option<Option<Phase>>);
-    // Charge child time only once. Remapping during migration belongs to the move.
+    // Count exclusive spans. Restore the exact parent when a child closes.
     fn switch(next: Option<Phase>) -> Option<Phase> {
         PHASE.with(|c| {
             let prev = c.take();
-            let next = match (prev.map(|v| v.0), next) {
-                (
-                    Some(p @ (Phase::LoadMove | Phase::PageMove)),
-                    Some(Phase::MappingInsert | Phase::MappingRemove),
-                ) => Some(p),
-                (Some(Phase::ReferenceUpdate), Some(Phase::ReferenceInit)) => {
-                    Some(Phase::ReferenceUpdate)
-                }
-                (Some(Phase::Wait), Some(Phase::Translation)) => Some(Phase::Wait),
-                _ => next,
-            };
             if let Some((p, s)) = prev.filter(|(p, _)| *p != Phase::Wait) {
                 if let Some(d) = ticks().checked_sub(s) {
                     inc(p as usize, d)
@@ -434,7 +430,7 @@ mod enabled {
                     RUN.get().unwrap().errors.fetch_add(1, Relaxed);
                 }
             }
-            c.set(next.map(|p| (p, ticks())));
+            c.set(next.map(|p| (p, if p == Phase::Wait {0} else {ticks()})));
             prev.map(|p| p.0)
         })
     }
@@ -443,6 +439,15 @@ mod enabled {
         if !ACTIVE.load(Relaxed) {
             return PhaseScope(None);
         }
+        // Zero owns its timers in C++. Keep Rust lifecycle and route counters.
+        #[cfg(feature="zero_backend")]
+        if RUN.get().unwrap().backend.starts_with("zero-") {return PhaseScope(None);}
+        let p=match p {
+            Phase::Reference | Phase::Validate if cfg!(any(feature="vmcache",feature="bp_array"))
+                || (cfg!(feature="no_bp_hint") && !cfg!(feature="bp_predicache")) => Phase::Other,
+            _=>p,
+        };
+        let p = if p == Phase::Other { Phase::Wait } else { p };
         PhaseScope(Some(switch(Some(p))))
     }
     impl Drop for PhaseScope {
@@ -461,7 +466,7 @@ mod enabled {
     impl Fix {
         fn classify(&self) -> usize {
             self.route
-                .map_or(16, |jump| 12 + 2 * jump as usize + self.wait as usize)
+                .map_or(11, |jump| 7 + 2 * jump as usize + self.wait as usize)
         }
     }
     pub struct FixScope(bool);
@@ -509,9 +514,13 @@ mod enabled {
     pub fn jump(_: Jump) {
         with_fix(|f| f.route = Some(true))
     }
-    pub fn wait(_: Wait) -> PhaseScope {
-        with_fix(|f| f.wait = true);
-        time_phase(Phase::Wait)
+    pub fn note_wait_only() { with_fix(|f| f.wait = true); }
+    pub fn wait(reason: Wait) -> PhaseScope {
+        note_wait_only();
+        time_phase(match reason {
+            Wait::Lock | Wait::Version => Phase::Other,
+            _ => Phase::Wait,
+        })
     }
     pub fn set_retry_reason(w: Wait) {
         with_fix(|f| {
@@ -530,7 +539,10 @@ mod enabled {
             RUN.get().is_some_and(|r| r.continuous)
         }
         pub fn start() {
-            RUN.get().unwrap().clock.set(Instant::now()).unwrap()
+            let r=RUN.get().unwrap();
+            r.clock.set(Instant::now()).unwrap();
+            #[cfg(feature="zero_backend")]
+            start_zero(r);
         }
         pub fn logical_start() -> Option<u64> {
             let r = RUN.get()?;
@@ -544,14 +556,14 @@ mod enabled {
             Bug,
         }
         pub fn record(o: Outcome) {
-            inc(17 + o as usize, 1)
+            inc(12 + o as usize, 1)
         }
     }
     #[cfg(feature = "zero_backend")]
     pub extern "C" fn zero_event(kind: u32, _: u32, pid: u32, frame: u32, aux: u32, value: u64) {
         thread_local! {
         static FIX:RefCell<Vec<FixScope>>=const{RefCell::new(Vec::new())};
-        static Z:RefCell<Vec<PhaseScope>>=const{RefCell::new(Vec::new())};
+
         }
         let p = PageId { store: 0, pid };
         match kind {
@@ -582,29 +594,6 @@ mod enabled {
                 }
             }
             8 if matches!(aux, 2 | 3 | 4 | 6 | 8) => with_fix(|f| f.wait = true),
-            16 => {
-                use Phase::*;
-                let which = [
-                    Translation,
-                    Translation,
-                    Wait,
-                    AllocInit,
-                    MappingInsert,
-                    ReferenceInit,
-                    ReferenceValidate,
-                    ReferenceUpdate,
-                    MappingRemove,
-                    ReferenceRemove,
-                    Reclaim,
-                    Other,
-                ];
-                if let Some(&phase) = which.get(aux as usize) {
-                    Z.with(|z| z.borrow_mut().push(time_phase(phase)))
-                }
-            }
-            17 => Z.with(|s| {
-                s.borrow_mut().pop();
-            }),
             _ => {}
         }
     }
@@ -626,16 +615,27 @@ mod enabled {
                 }
             }
         }
+        #[cfg(feature="zero_backend")]
+        if r.backend.starts_with("zero-") {
+            let mut data=vec![0u64;rows.len()*7];
+            let rc=unsafe {zero7_collect(data.as_mut_ptr(),data.len())};
+            if rc!=0 {return Err(io::Error::other(format!("C++ cost collection failed {rc}")));}
+            for (dst,src) in rows.iter_mut().zip(data.chunks_exact(7)) {
+                if dst[..7].iter().any(|&n|n!=0) {return Err(io::Error::other("duplicate Zero timers"));}
+                dst[..7].copy_from_slice(src);
+                for i in 0..7 {sum[i]+=src[i];}
+            }
+        }
         let dir = r.dir.join("summary");
         fs::create_dir(&dir)?;
         let ticks_errors = r.errors.load(Relaxed);
         let total = a.state.pages.iter().sum::<u64>();
         let expected = r.catalog.len + r.created.lock().unwrap().len() as u64;
-        fs::write(dir.join("audit.csv"),format!("backend,invalid_lifecycle,unknown_routes,tsc_regressions,catalog_plus_created,pages,bugs\n{},{},{},{},{},{},{}\n",r.backend,a.invalid,sum[16],ticks_errors,expected,total,sum[20]))?;
-        if a.invalid + sum[16] + ticks_errors + sum[20] != 0
+        fs::write(dir.join("audit.csv"),format!("backend,invalid_lifecycle,unknown_routes,tsc_regressions,catalog_plus_created,pages,bugs\n{},{},{},{},{},{},{}\n",r.backend,a.invalid,sum[11],ticks_errors,expected,total,sum[15]))?;
+        if a.invalid + sum[11] + ticks_errors + sum[15] != 0
             || total != expected
-            || sum[12..16].iter().sum::<u64>() == 0
-            || sum[..12].iter().sum::<u64>() == 0
+            || sum[7..11].iter().sum::<u64>() == 0
+            || sum[..6].iter().sum::<u64>() == 0
         {
             return Err(io::Error::other(
                 "invalid measurement, see summary/audit.csv",
@@ -644,8 +644,8 @@ mod enabled {
         for (name, head, start, end) in [
             ("frame_use", "frames_total,unused,used_once,reused", 0, 0),
             ("page_residency", RES, 0, 0),
-            ("access_method", PATHS, 12, 16),
-            ("manage_overhead", CYCLES, 0, 12),
+            ("access_method", PATHS, 7, 11),
+            ("manage_overhead", CYCLES, 0, 6),
         ] {
             let mut out = File::create(dir.join(format!("{name}.csv")))?;
             writeln!(out, "backend,frame_space,scope,window_id,end_s,{head}")?;
@@ -689,7 +689,7 @@ mod enabled {
                 }
             }
         }
-        if r.continuous && sum[17..].iter().sum::<u64>() > 0 {
+        if r.continuous && sum[12..].iter().sum::<u64>() > 0 {
             let mut out = File::create(dir.join("transactions.csv"))?;
             writeln!(
                 out,
@@ -702,7 +702,7 @@ mod enabled {
                     r.backend,
                     if i == r.n { "drain" } else { "interval" },
                     i + 1,
-                    csv(&row[17..])
+                    csv(&row[12..])
                 )?
             }
         }
@@ -746,10 +746,10 @@ mod enabled {
                         reason: None
                     }
                     .classify(),
-                    12 + n
+                    7 + n
                 )
             }
-            assert_eq!(Fix::default().classify(), 16)
+            assert_eq!(Fix::default().classify(), 11)
         }
         #[test]
         fn phase_accounting() {
@@ -768,6 +768,14 @@ mod enabled {
                 let _a = time_phase(Phase::Other);
                 let _b = time_phase(Phase::Translation);
                 let _c = wait(Wait::Lock);
+                let _d = wait(Wait::Version);
+                let _io = wait(Wait::ReadIo);
+                PHASE.with(|x| assert!(matches!(x.get(), Some((Phase::Wait, _)))));
+            }
+            {
+                let _remove = time_phase(Phase::Reference);
+                let _map = time_phase(Phase::Mapping);
+                note_wait_only();
             }
             fix.finish(id, 0);
             stop();
@@ -782,8 +790,11 @@ mod enabled {
                 .skip(5)
                 .map(|x| x.parse::<u64>().unwrap())
                 .collect::<Vec<_>>();
-            assert!(r[4] > 0 && r[11] > 0);
-            assert_eq!(r.iter().sum::<u64>(), r[4] + r[11]);
+            assert!(r[4] > 0);
+            let expected = if cfg!(any(feature="no_bp_hint",feature="vmcache",feature="bp_array")) && !cfg!(feature="bp_predicache") {vec![1,4]} else {vec![1,2,4]};
+            for (i, ticks) in r.iter().enumerate() {
+                assert_eq!(*ticks > 0, expected.contains(&i), "counter {i}");
+            }
             assert!(fs::read_to_string(dir.join("summary/access_method.csv"))
                 .unwrap()
                 .contains("total,0,,0,0,0,1"));

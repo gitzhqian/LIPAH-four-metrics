@@ -105,7 +105,7 @@ impl PageToFrame {
     }
 
     fn claim_load(&self, key: PageKey) -> bool {
-        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingInsert);
+        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         use dashmap::mapref::entry::Entry;
         let pages = directory_entry(&self.containers, key.c_key).or_default().clone();
         let result = match directory_entry(&pages, key.page_id) {
@@ -124,13 +124,13 @@ impl PageToFrame {
     }
 
     fn publish(&self, key: PageKey, frame: u32) {
-        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingInsert);
+        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         let pages = self.containers.entry(key.c_key).or_default().clone();
         pages.insert(key.page_id, frame);
     }
 
     fn remove_if(&self, key: PageKey, frame: u32) -> bool {
-        let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingRemove);
+        let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         self.containers.get(&key.c_key).is_some_and(|pages| {
             pages.remove_if(&key.page_id, |_, value| *value == frame).is_some()
         })
@@ -155,7 +155,7 @@ impl PageToFrame {
 #[cfg(feature = "bp_array")]
 impl PageToFrame {
     fn claim_load(&self, key: PageKey) -> bool {
-        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingInsert);
+        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         match self.slot(key).compare_exchange(EMPTY, LOADING) {
             Ok(_) => true,
             Err(state) => {
@@ -168,7 +168,7 @@ impl PageToFrame {
     }
 
     fn publish(&self, key: PageKey, frame: u32) {
-        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::MappingInsert);
+        let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         self.slot(key).store(frame);
     }
 }
@@ -219,7 +219,7 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
     }
 
     fn allocate_frame(&self) -> Result<FWGuard, MemPoolStatus> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::AllocInit);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
         self.fm
             .ensure_free_frames(EVICTION_BATCH_SIZE, |pk, idx| self.on_evict(pk, idx))?;
         self.fm.choose_victim().ok_or(MemPoolStatus::CannotEvictPage)
@@ -239,7 +239,7 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
     }
 
     fn load_claimed_page(&self, key: PageKey) -> Result<FWGuard, MemPoolStatus> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::AllocInit);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
         let mut frame = self.allocate_frame()?;
         assert!(frame.page_key().is_none());
         assert!(!frame.dirty().load(Ordering::Acquire));
@@ -273,10 +273,8 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
         };
         match mapped_frame {
             Some(idx) => {
-                let translation = pt::time_phase(pt::Phase::Translation);
                 let guard = self.fm.try_get_read_guard(idx);
                 let matches = guard.as_ref().is_some_and(|g| g.page_key() == Some(key));
-                drop(translation);
                 let guard = guard.ok_or_else(|| {
                     self.fm.meta(idx).note_failed_page_latch(key);
                     busy
@@ -319,7 +317,7 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
     }
 
     fn create_new_page_for_write(&self, c_key: ContainerKey) -> Result<FWGuard, MemPoolStatus> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::AllocInit);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
         let _macro_timer = macro_profile_scoped(BpMacroOp::CreateNewPage);
         self.stats.inc_new_page();
 
@@ -355,8 +353,8 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
     fn is_in_mem(&self, key: PageFrameKey) -> bool {
         #[cfg(not(feature = "no_bp_hint"))]
         {
-            let _hint=pt::time_phase(pt::Phase::ReferenceValidate);
-            let frame_id = key.frame_id();
+            let frame_id = { let _t=pt::time_phase(pt::Phase::Translation); key.frame_id() };
+            let _hint=pt::time_phase(pt::Phase::Validate);
             if (frame_id as usize) < self.fm.num_frames()
                 && self.fm.meta(frame_id).key() == Some(key.p_key())
             {
@@ -383,13 +381,14 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
         // Fast path: use hint from caller.
         #[cfg(not(feature = "no_bp_hint"))]
         {
-            let _hint=pt::time_phase(pt::Phase::ReferenceValidate);
-            let frame_id = key.frame_id();
+            let frame_id = { let _t=pt::time_phase(pt::Phase::Translation); key.frame_id() };
+            let _hint=pt::time_phase(pt::Phase::Validate);
             if (frame_id as usize) < self.fm.num_frames()
                 && self.fm.meta(frame_id).key() == Some(key.p_key())
             {
-                if let Some(g) = self.fm.try_get_write_guard(frame_id, false) {
+                if let Some(g) = { let _latch = pt::time_phase(pt::Phase::Other); self.fm.try_get_write_guard(frame_id, false) } {
                     if g.page_key() == Some(key.p_key()) {
+                        drop(_hint);
                         g.evict_info().update();
                         g.dirty().store(true, Ordering::Release);
                         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
@@ -429,12 +428,11 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
         // Fast path: use hint from caller.
         #[cfg(not(feature = "no_bp_hint"))]
         let jump = {
-            let _hint = pt::time_phase(pt::Phase::ReferenceValidate);
-            let frame_id = key.frame_id();
+            let _hint = pt::time_phase(pt::Phase::Validate);
+            let frame_id = { let _t=pt::time_phase(pt::Phase::Translation); key.frame_id() };
             if (frame_id as usize) < self.fm.num_frames() {
                 if self.fm.meta(frame_id).key() == Some(key.p_key()) {
-                    if let Some(g) = self.fm
-                        .try_get_read_guard(frame_id)
+                    if let Some(g) = { let _latch = pt::time_phase(pt::Phase::Other); self.fm.try_get_read_guard(frame_id) }
                         .filter(|g| g.page_key() == Some(key.p_key()))
                     {
                         drop(_hint);
@@ -472,6 +470,7 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
         F: FnOnce(&Page) -> R,
         Self: Sized,
     {
+        let management = pt::time_phase(pt::Phase::Other);
         let _macro_timer = macro_profile_scoped(BpMacroOp::GetPageRead);
         log_debug!("Page read: {}", key);
         self.stats.inc_read_count();
@@ -479,16 +478,17 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
         // Fast path: use hint from caller.
         #[cfg(not(feature = "no_bp_hint"))]
         {
-            let _hint=pt::time_phase(pt::Phase::ReferenceValidate);
-            let frame_id = key.frame_id();
+            let frame_id = { let _t=pt::time_phase(pt::Phase::Translation); key.frame_id() };
+            let _hint=pt::time_phase(pt::Phase::Validate);
             if (frame_id as usize) < self.fm.num_frames() {
                 if self.fm.meta(frame_id).key() == Some(key.p_key()) {
-                    if let Some(g) = self.fm.try_get_read_guard(frame_id) {
+                    if let Some(g) = { let _latch = pt::time_phase(pt::Phase::Other); self.fm.try_get_read_guard(frame_id) } {
                         if g.page_key() == Some(key.p_key()) {
+                            drop(_hint);
                             g.evict_info().update();
                             #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
                             self.coverage.hint_hits.fetch_add(1, Ordering::Relaxed);
-                            drop(_hint);
+                            drop(management);
                             return Ok(f(g.page()));
                         }
                     }
@@ -500,6 +500,7 @@ impl<const EVICTION_BATCH_SIZE: usize> MemPool for BufferPoolClock<EVICTION_BATC
         self.coverage.hint_misses.fetch_add(1, Ordering::Relaxed);
 
         let g = self.read_slow_path_guard(key)?;
+        drop(management);
         Ok(f(g.page()))
     }
 

@@ -958,8 +958,8 @@ impl NoWaitTxn {
         // println!("Hint: {}, Actual: {}", p_hint, p_addr);
         // Rewrite the physical address in the secondary index. The last 8 bytes should be updated with the new physical address.
         #[cfg(not(feature = "no_tree_hint"))]
-        if {let _v=pt::time_phase(pt::Phase::ReferenceValidate);p_hint != _p_addr} {
-            let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::ReferenceUpdate);
+        if {let _v=pt::time_phase(pt::Phase::Validate);p_hint != _p_addr} {
+            let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
             // Update the physical address in the secondary index
             // println!("Sec Update From: {}, To: {}", p_hint, p_addr);
             let new_p_addr = _p_addr.to_bytes();
@@ -3946,12 +3946,12 @@ impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
     }
     fn secondary_value(&self, pk: &[u8]) -> Vec<u8> {
         #[cfg(not(feature="no_tree_hint"))]
-        let _scope = pt::time_phase(pt::Phase::ReferenceInit);
+        let _scope = pt::time_phase(pt::Phase::Reference);
         [pk, &RecordHandle::default().to_bytes()].concat()
     }
     fn unpack<'a>(&self, v: &'a [u8]) -> (&'a [u8], Option<RecordHandle>) {
         #[cfg(not(feature="no_tree_hint"))]
-        let _scope = pt::time_phase(pt::Phase::ReferenceValidate);
+        let _scope = pt::time_phase(pt::Phase::Validate);
         let (k, h) = v.split_at(v.len() - 8);
         (k, Some(RecordHandle::from_bytes(h)))
     }
@@ -3964,8 +3964,8 @@ impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
     ) {
         #[cfg(not(feature = "no_tree_hint"))]
         if let Some(h) = old {
-            if { let _check = pt::time_phase(pt::Phase::ReferenceValidate); h != p } {
-                let _repair = pt::time_phase(pt::Phase::ReferenceUpdate);
+            if { let _check = pt::time_phase(pt::Phase::Validate); h != p } {
+                let _repair = pt::time_phase(pt::Phase::Reference);
                 cur.0
                     .opportunistic_update(&[pk, &p.to_bytes()].concat(), h.page_id != p.page_id)
             }

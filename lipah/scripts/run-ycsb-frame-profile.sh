@@ -117,7 +117,7 @@ YCSB_SHARE_NATIVE_DATASETS=${YCSB_SHARE_NATIVE_DATASETS:-0}
 [[ "$YCSB_SHARE_NATIVE_DATASETS" == 0 || "$YCSB_SHARE_NATIVE_DATASETS" == 1 ]] ||
   fail 'YCSB_SHARE_NATIVE_DATASETS must be 0 or 1'
 default_isolate=$YCSB_ZERO_ISOLATE_SNAPSHOT
-if [[ "$backend" == predicache && ( "$YCSB_SHARE_NATIVE_DATASETS" == 1 || "$YCSB_SHARE_EXTRA_LARGE" == 1 ) ]]; then
+if [[ "$backend" == predicache ]]; then
   default_isolate=1
 fi
 YCSB_ISOLATE_SNAPSHOT=${YCSB_ISOLATE_SNAPSHOT:-$default_isolate}
@@ -238,8 +238,12 @@ run_engine() {
       "ZERO_DB_DIR=$db_dir" "ZERO_BUFFER_MIB=$buffer_mib" "ZERO_LOAD_WAL=$load_wal" \
       "$binary" --phase "$phase" "$@"
   else
+    local -a vm_prefix=()
+    if [[ $backend == vmcache && $phase == run && -n ${YCSB_PAGE_ACCESS_DIR:-} ]]; then
+      vm_prefix=(bash "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/vm-pmu.sh" "$run_log.pmu")
+    fi
     env -u LIPAH_BACKEND "LIPAH_YCSB_BUFFER_MIB=$buffer_mib" \
-      "$binary" --phase "$phase" --db-dir "$db_dir" "$@"
+      "${vm_prefix[@]}" "$binary" --phase "$phase" --db-dir "$db_dir" "$@"
   fi
 }
 
