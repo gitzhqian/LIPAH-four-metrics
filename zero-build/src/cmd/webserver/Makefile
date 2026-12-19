@@ -57,10 +57,10 @@ RM = /usr/bin/cmake -E rm -f
 EQUALS = =
 
 # The top-level source directory on which CMake was run.
-CMAKE_SOURCE_DIR = /home/zhangqian/LIPAH-four-1940b05/zero
+CMAKE_SOURCE_DIR = /data/workspace/LIPAH-four-metrics/zero
 
 # The top-level build directory on which CMake was run.
-CMAKE_BINARY_DIR = /home/zhangqian/LIPAH-four-1940b05/zero-build
+CMAKE_BINARY_DIR = /data/workspace/LIPAH-four-metrics/zero-build
 
 #=============================================================================
 # Targets provided globally by CMake.
@@ -142,14 +142,14 @@ install/strip/fast: preinstall/fast
 
 # The main all target
 all: cmake_check_build_system
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles /home/zhangqian/LIPAH-four-1940b05/zero-build/src/cmd/webserver//CMakeFiles/progress.marks
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/all
-	$(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles /data/workspace/LIPAH-four-metrics/zero-build/src/cmd/webserver//CMakeFiles/progress.marks
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles 0
 .PHONY : all
 
 # The main clean target
 clean:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/clean
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/clean
 .PHONY : clean
 
 # The main clean target
@@ -158,22 +158,22 @@ clean/fast: clean
 
 # Prepare targets for installation.
 preinstall: all
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/preinstall
 .PHONY : preinstall
 
 # Prepare targets for installation.
 preinstall/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/preinstall
 .PHONY : preinstall/fast
 
 # clear depends
 depend:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
 .PHONY : depend
 
 # Convenience name for target.
 src/cmd/webserver/CMakeFiles/webserverLib.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/CMakeFiles/webserverLib.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/CMakeFiles/webserverLib.dir/rule
 .PHONY : src/cmd/webserver/CMakeFiles/webserverLib.dir/rule
 
 # Convenience name for target.
@@ -182,12 +182,12 @@ webserverLib: src/cmd/webserver/CMakeFiles/webserverLib.dir/rule
 
 # fast build rule for target.
 webserverLib/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/build
 .PHONY : webserverLib/fast
 
 # Convenience name for target.
 src/cmd/webserver/CMakeFiles/webserver.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/CMakeFiles/webserver.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/webserver/CMakeFiles/webserver.dir/rule
 .PHONY : src/cmd/webserver/CMakeFiles/webserver.dir/rule
 
 # Convenience name for target.
@@ -196,7 +196,7 @@ webserver: src/cmd/webserver/CMakeFiles/webserver.dir/rule
 
 # fast build rule for target.
 webserver/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/build
 .PHONY : webserver/fast
 
 http.o: http.cpp.o
@@ -204,7 +204,7 @@ http.o: http.cpp.o
 
 # target to build an object file
 http.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/http.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/http.cpp.o
 .PHONY : http.cpp.o
 
 http.i: http.cpp.i
@@ -212,7 +212,7 @@ http.i: http.cpp.i
 
 # target to preprocess a source file
 http.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/http.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/http.cpp.i
 .PHONY : http.cpp.i
 
 http.s: http.cpp.s
@@ -220,7 +220,7 @@ http.s: http.cpp.s
 
 # target to generate assembly for a file
 http.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/http.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserverLib.dir/build.make src/cmd/webserver/CMakeFiles/webserverLib.dir/http.cpp.s
 .PHONY : http.cpp.s
 
 main.o: main.cpp.o
@@ -228,7 +228,7 @@ main.o: main.cpp.o
 
 # target to build an object file
 main.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/main.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/main.cpp.o
 .PHONY : main.cpp.o
 
 main.i: main.cpp.i
@@ -236,7 +236,7 @@ main.i: main.cpp.i
 
 # target to preprocess a source file
 main.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/main.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/main.cpp.i
 .PHONY : main.cpp.i
 
 main.s: main.cpp.s
@@ -244,7 +244,7 @@ main.s: main.cpp.s
 
 # target to generate assembly for a file
 main.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/main.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/webserver/CMakeFiles/webserver.dir/build.make src/cmd/webserver/CMakeFiles/webserver.dir/main.cpp.s
 .PHONY : main.cpp.s
 
 # Help Target
@@ -279,6 +279,6 @@ help:
 # No rule that depends on this can have commands that come from listfiles
 # because they might be regenerated.
 cmake_check_build_system:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
 .PHONY : cmake_check_build_system
 

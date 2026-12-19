@@ -57,10 +57,10 @@ RM = /usr/bin/cmake -E rm -f
 EQUALS = =
 
 # The top-level source directory on which CMake was run.
-CMAKE_SOURCE_DIR = /home/zhangqian/LIPAH-four-1940b05/zero
+CMAKE_SOURCE_DIR = /data/workspace/LIPAH-four-metrics/zero
 
 # The top-level build directory on which CMake was run.
-CMAKE_BINARY_DIR = /home/zhangqian/LIPAH-four-1940b05/zero-build
+CMAKE_BINARY_DIR = /data/workspace/LIPAH-four-metrics/zero-build
 
 #=============================================================================
 # Targets provided globally by CMake.
@@ -142,14 +142,14 @@ install/strip/fast: preinstall/fast
 
 # The main all target
 all: cmake_check_build_system
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles /home/zhangqian/LIPAH-four-1940b05/zero-build/tests/sm//CMakeFiles/progress.marks
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/all
-	$(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles /data/workspace/LIPAH-four-metrics/zero-build/tests/sm//CMakeFiles/progress.marks
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles 0
 .PHONY : all
 
 # The main clean target
 clean:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/clean
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/clean
 .PHONY : clean
 
 # The main clean target
@@ -158,22 +158,22 @@ clean/fast: clean
 
 # Prepare targets for installation.
 preinstall: all
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/preinstall
 .PHONY : preinstall
 
 # Prepare targets for installation.
 preinstall/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/preinstall
 .PHONY : preinstall/fast
 
 # clear depends
 depend:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
 .PHONY : depend
 
 # Convenience name for target.
 tests/sm/CMakeFiles/btree_test_env.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/btree_test_env.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/btree_test_env.dir/rule
 .PHONY : tests/sm/CMakeFiles/btree_test_env.dir/rule
 
 # Convenience name for target.
@@ -182,12 +182,12 @@ btree_test_env: tests/sm/CMakeFiles/btree_test_env.dir/rule
 
 # fast build rule for target.
 btree_test_env/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/build
 .PHONY : btree_test_env/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/logfactory.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/logfactory.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/logfactory.dir/rule
 .PHONY : tests/sm/CMakeFiles/logfactory.dir/rule
 
 # Convenience name for target.
@@ -196,12 +196,12 @@ logfactory: tests/sm/CMakeFiles/logfactory.dir/rule
 
 # fast build rule for target.
 logfactory/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/build
 .PHONY : logfactory/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_alloc.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_alloc.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_alloc.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_alloc.dir/rule
 
 # Convenience name for target.
@@ -210,12 +210,12 @@ test_alloc: tests/sm/CMakeFiles/test_alloc.dir/rule
 
 # fast build rule for target.
 test_alloc/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/build
 .PHONY : test_alloc/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_bf_tree.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_bf_tree.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_bf_tree.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_bf_tree.dir/rule
 
 # Convenience name for target.
@@ -224,12 +224,12 @@ test_bf_tree: tests/sm/CMakeFiles/test_bf_tree.dir/rule
 
 # fast build rule for target.
 test_bf_tree/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/build
 .PHONY : test_bf_tree/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_create.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_create.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_create.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_create.dir/rule
 
 # Convenience name for target.
@@ -238,12 +238,12 @@ test_btree_create: tests/sm/CMakeFiles/test_btree_create.dir/rule
 
 # fast build rule for target.
 test_btree_create/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/build
 .PHONY : test_btree_create/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_cursor.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_cursor.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_cursor.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_cursor.dir/rule
 
 # Convenience name for target.
@@ -252,12 +252,12 @@ test_btree_cursor: tests/sm/CMakeFiles/test_btree_cursor.dir/rule
 
 # fast build rule for target.
 test_btree_cursor/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/build
 .PHONY : test_btree_cursor/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_basic.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_basic.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_basic.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_basic.dir/rule
 
 # Convenience name for target.
@@ -266,12 +266,12 @@ test_btree_basic: tests/sm/CMakeFiles/test_btree_basic.dir/rule
 
 # fast build rule for target.
 test_btree_basic/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/build
 .PHONY : test_btree_basic/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_ghost.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_ghost.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_ghost.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_ghost.dir/rule
 
 # Convenience name for target.
@@ -280,12 +280,12 @@ test_btree_ghost: tests/sm/CMakeFiles/test_btree_ghost.dir/rule
 
 # fast build rule for target.
 test_btree_ghost/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/build
 .PHONY : test_btree_ghost/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_keytrunc.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_keytrunc.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_keytrunc.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_keytrunc.dir/rule
 
 # Convenience name for target.
@@ -294,12 +294,12 @@ test_btree_keytrunc: tests/sm/CMakeFiles/test_btree_keytrunc.dir/rule
 
 # fast build rule for target.
 test_btree_keytrunc/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/build
 .PHONY : test_btree_keytrunc/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_rollback.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_rollback.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_rollback.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_rollback.dir/rule
 
 # Convenience name for target.
@@ -308,12 +308,12 @@ test_btree_rollback: tests/sm/CMakeFiles/test_btree_rollback.dir/rule
 
 # fast build rule for target.
 test_btree_rollback/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/build
 .PHONY : test_btree_rollback/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_verify.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_verify.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_verify.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_verify.dir/rule
 
 # Convenience name for target.
@@ -322,12 +322,12 @@ test_btree_verify: tests/sm/CMakeFiles/test_btree_verify.dir/rule
 
 # fast build rule for target.
 test_btree_verify/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/build
 .PHONY : test_btree_verify/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_page_h.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_page_h.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_page_h.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_page_h.dir/rule
 
 # Convenience name for target.
@@ -336,12 +336,12 @@ test_btree_page_h: tests/sm/CMakeFiles/test_btree_page_h.dir/rule
 
 # fast build rule for target.
 test_btree_page_h/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/build
 .PHONY : test_btree_page_h/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_chain_xct.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_chain_xct.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_chain_xct.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_chain_xct.dir/rule
 
 # Convenience name for target.
@@ -350,12 +350,12 @@ test_chain_xct: tests/sm/CMakeFiles/test_chain_xct.dir/rule
 
 # fast build rule for target.
 test_chain_xct/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/build
 .PHONY : test_chain_xct/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_checksum.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_checksum.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_checksum.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_checksum.dir/rule
 
 # Convenience name for target.
@@ -364,12 +364,12 @@ test_checksum: tests/sm/CMakeFiles/test_checksum.dir/rule
 
 # fast build rule for target.
 test_checksum/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/build
 .PHONY : test_checksum/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_crash.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_crash.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_crash.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_crash.dir/rule
 
 # Convenience name for target.
@@ -378,12 +378,12 @@ test_crash: tests/sm/CMakeFiles/test_crash.dir/rule
 
 # fast build rule for target.
 test_crash/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/build
 .PHONY : test_crash/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_restart.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_restart.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_restart.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_restart.dir/rule
 
 # Convenience name for target.
@@ -392,12 +392,12 @@ test_restart: tests/sm/CMakeFiles/test_restart.dir/rule
 
 # fast build rule for target.
 test_restart/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/build
 .PHONY : test_restart/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_deadlock.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_deadlock.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_deadlock.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_deadlock.dir/rule
 
 # Convenience name for target.
@@ -406,12 +406,12 @@ test_deadlock: tests/sm/CMakeFiles/test_deadlock.dir/rule
 
 # fast build rule for target.
 test_deadlock/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/build
 .PHONY : test_deadlock/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_emlsn.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_emlsn.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_emlsn.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_emlsn.dir/rule
 
 # Convenience name for target.
@@ -420,12 +420,12 @@ test_emlsn: tests/sm/CMakeFiles/test_emlsn.dir/rule
 
 # fast build rule for target.
 test_emlsn/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/build
 .PHONY : test_emlsn/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_elr.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_elr.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_elr.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_elr.dir/rule
 
 # Convenience name for target.
@@ -434,12 +434,12 @@ test_elr: tests/sm/CMakeFiles/test_elr.dir/rule
 
 # fast build rule for target.
 test_elr/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/build
 .PHONY : test_elr/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_intent_lock.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_intent_lock.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_intent_lock.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_intent_lock.dir/rule
 
 # Convenience name for target.
@@ -448,12 +448,12 @@ test_intent_lock: tests/sm/CMakeFiles/test_intent_lock.dir/rule
 
 # fast build rule for target.
 test_intent_lock/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/build
 .PHONY : test_intent_lock/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_lockid.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lockid.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lockid.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_lockid.dir/rule
 
 # Convenience name for target.
@@ -462,12 +462,12 @@ test_lockid: tests/sm/CMakeFiles/test_lockid.dir/rule
 
 # fast build rule for target.
 test_lockid/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/build
 .PHONY : test_lockid/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_lock_cache.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lock_cache.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lock_cache.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_lock_cache.dir/rule
 
 # Convenience name for target.
@@ -476,12 +476,12 @@ test_lock_cache: tests/sm/CMakeFiles/test_lock_cache.dir/rule
 
 # fast build rule for target.
 test_lock_cache/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/build
 .PHONY : test_lock_cache/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_page_lsn_chain.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_page_lsn_chain.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_page_lsn_chain.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_page_lsn_chain.dir/rule
 
 # Convenience name for target.
@@ -490,12 +490,12 @@ test_page_lsn_chain: tests/sm/CMakeFiles/test_page_lsn_chain.dir/rule
 
 # fast build rule for target.
 test_page_lsn_chain/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/build
 .PHONY : test_page_lsn_chain/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_spr.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_spr.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_spr.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_spr.dir/rule
 
 # Convenience name for target.
@@ -504,12 +504,12 @@ test_spr: tests/sm/CMakeFiles/test_spr.dir/rule
 
 # fast build rule for target.
 test_spr/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/build
 .PHONY : test_spr/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_lock_okvl.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lock_okvl.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lock_okvl.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_lock_okvl.dir/rule
 
 # Convenience name for target.
@@ -518,12 +518,12 @@ test_lock_okvl: tests/sm/CMakeFiles/test_lock_okvl.dir/rule
 
 # fast build rule for target.
 test_lock_okvl/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/build
 .PHONY : test_lock_okvl/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_lock_raw.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lock_raw.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_lock_raw.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_lock_raw.dir/rule
 
 # Convenience name for target.
@@ -532,12 +532,12 @@ test_lock_raw: tests/sm/CMakeFiles/test_lock_raw.dir/rule
 
 # fast build rule for target.
 test_lock_raw/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/build
 .PHONY : test_lock_raw/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_log_lsn_tracker.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_log_lsn_tracker.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_log_lsn_tracker.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_log_lsn_tracker.dir/rule
 
 # Convenience name for target.
@@ -546,12 +546,12 @@ test_log_lsn_tracker: tests/sm/CMakeFiles/test_log_lsn_tracker.dir/rule
 
 # fast build rule for target.
 test_log_lsn_tracker/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build
 .PHONY : test_log_lsn_tracker/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_sys_xct.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_sys_xct.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_sys_xct.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_sys_xct.dir/rule
 
 # Convenience name for target.
@@ -560,12 +560,12 @@ test_sys_xct: tests/sm/CMakeFiles/test_sys_xct.dir/rule
 
 # fast build rule for target.
 test_sys_xct/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/build
 .PHONY : test_sys_xct/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_insert_many.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_insert_many.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_insert_many.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_insert_many.dir/rule
 
 # Convenience name for target.
@@ -574,12 +574,12 @@ test_insert_many: tests/sm/CMakeFiles/test_insert_many.dir/rule
 
 # fast build rule for target.
 test_insert_many/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/build
 .PHONY : test_insert_many/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_btree_insert_100K.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_insert_100K.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_btree_insert_100K.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_btree_insert_100K.dir/rule
 
 # Convenience name for target.
@@ -588,12 +588,12 @@ test_btree_insert_100K: tests/sm/CMakeFiles/test_btree_insert_100K.dir/rule
 
 # fast build rule for target.
 test_btree_insert_100K/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/build
 .PHONY : test_btree_insert_100K/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_logfactory.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_logfactory.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_logfactory.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_logfactory.dir/rule
 
 # Convenience name for target.
@@ -602,12 +602,12 @@ test_logfactory: tests/sm/CMakeFiles/test_logfactory.dir/rule
 
 # fast build rule for target.
 test_logfactory/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/build
 .PHONY : test_logfactory/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_checkpoint.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_checkpoint.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_checkpoint.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_checkpoint.dir/rule
 
 # Convenience name for target.
@@ -616,12 +616,12 @@ test_checkpoint: tests/sm/CMakeFiles/test_checkpoint.dir/rule
 
 # fast build rule for target.
 test_checkpoint/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/build
 .PHONY : test_checkpoint/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_cleaner.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_cleaner.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_cleaner.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_cleaner.dir/rule
 
 # Convenience name for target.
@@ -630,12 +630,12 @@ test_cleaner: tests/sm/CMakeFiles/test_cleaner.dir/rule
 
 # fast build rule for target.
 test_cleaner/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/build
 .PHONY : test_cleaner/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_mem_mgmt.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_mem_mgmt.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_mem_mgmt.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_mem_mgmt.dir/rule
 
 # Convenience name for target.
@@ -644,12 +644,12 @@ test_mem_mgmt: tests/sm/CMakeFiles/test_mem_mgmt.dir/rule
 
 # fast build rule for target.
 test_mem_mgmt/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/build
 .PHONY : test_mem_mgmt/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_ringbuffer.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_ringbuffer.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_ringbuffer.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_ringbuffer.dir/rule
 
 # Convenience name for target.
@@ -658,12 +658,12 @@ test_ringbuffer: tests/sm/CMakeFiles/test_ringbuffer.dir/rule
 
 # fast build rule for target.
 test_ringbuffer/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/build
 .PHONY : test_ringbuffer/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_restore.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_restore.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_restore.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_restore.dir/rule
 
 # Convenience name for target.
@@ -672,12 +672,12 @@ test_restore: tests/sm/CMakeFiles/test_restore.dir/rule
 
 # fast build rule for target.
 test_restore/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/build
 .PHONY : test_restore/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/test_latch.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_latch.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/test_latch.dir/rule
 .PHONY : tests/sm/CMakeFiles/test_latch.dir/rule
 
 # Convenience name for target.
@@ -686,12 +686,12 @@ test_latch: tests/sm/CMakeFiles/test_latch.dir/rule
 
 # fast build rule for target.
 test_latch/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/build
 .PHONY : test_latch/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/stress_carray.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/stress_carray.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/stress_carray.dir/rule
 .PHONY : tests/sm/CMakeFiles/stress_carray.dir/rule
 
 # Convenience name for target.
@@ -700,12 +700,12 @@ stress_carray: tests/sm/CMakeFiles/stress_carray.dir/rule
 
 # fast build rule for target.
 stress_carray/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/build
 .PHONY : stress_carray/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/stress_cleaner.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/stress_cleaner.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/stress_cleaner.dir/rule
 .PHONY : tests/sm/CMakeFiles/stress_cleaner.dir/rule
 
 # Convenience name for target.
@@ -714,12 +714,12 @@ stress_cleaner: tests/sm/CMakeFiles/stress_cleaner.dir/rule
 
 # fast build rule for target.
 stress_cleaner/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/build
 .PHONY : stress_cleaner/fast
 
 # Convenience name for target.
 tests/sm/CMakeFiles/stress_btree.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/stress_btree.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 tests/sm/CMakeFiles/stress_btree.dir/rule
 .PHONY : tests/sm/CMakeFiles/stress_btree.dir/rule
 
 # Convenience name for target.
@@ -728,7 +728,7 @@ stress_btree: tests/sm/CMakeFiles/stress_btree.dir/rule
 
 # fast build rule for target.
 stress_btree/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/build
 .PHONY : stress_btree/fast
 
 btree_test_env.o: btree_test_env.cpp.o
@@ -736,7 +736,7 @@ btree_test_env.o: btree_test_env.cpp.o
 
 # target to build an object file
 btree_test_env.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/btree_test_env.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/btree_test_env.cpp.o
 .PHONY : btree_test_env.cpp.o
 
 btree_test_env.i: btree_test_env.cpp.i
@@ -744,7 +744,7 @@ btree_test_env.i: btree_test_env.cpp.i
 
 # target to preprocess a source file
 btree_test_env.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/btree_test_env.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/btree_test_env.cpp.i
 .PHONY : btree_test_env.cpp.i
 
 btree_test_env.s: btree_test_env.cpp.s
@@ -752,7 +752,7 @@ btree_test_env.s: btree_test_env.cpp.s
 
 # target to generate assembly for a file
 btree_test_env.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/btree_test_env.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/btree_test_env.dir/build.make tests/sm/CMakeFiles/btree_test_env.dir/btree_test_env.cpp.s
 .PHONY : btree_test_env.cpp.s
 
 logfactory.o: logfactory.cpp.o
@@ -760,7 +760,7 @@ logfactory.o: logfactory.cpp.o
 
 # target to build an object file
 logfactory.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/logfactory.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/logfactory.cpp.o
 .PHONY : logfactory.cpp.o
 
 logfactory.i: logfactory.cpp.i
@@ -768,7 +768,7 @@ logfactory.i: logfactory.cpp.i
 
 # target to preprocess a source file
 logfactory.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/logfactory.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/logfactory.cpp.i
 .PHONY : logfactory.cpp.i
 
 logfactory.s: logfactory.cpp.s
@@ -776,7 +776,7 @@ logfactory.s: logfactory.cpp.s
 
 # target to generate assembly for a file
 logfactory.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/logfactory.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/logfactory.cpp.s
 .PHONY : logfactory.cpp.s
 
 stats.o: stats.cpp.o
@@ -784,7 +784,7 @@ stats.o: stats.cpp.o
 
 # target to build an object file
 stats.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/stats.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/stats.cpp.o
 .PHONY : stats.cpp.o
 
 stats.i: stats.cpp.i
@@ -792,7 +792,7 @@ stats.i: stats.cpp.i
 
 # target to preprocess a source file
 stats.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/stats.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/stats.cpp.i
 .PHONY : stats.cpp.i
 
 stats.s: stats.cpp.s
@@ -800,7 +800,7 @@ stats.s: stats.cpp.s
 
 # target to generate assembly for a file
 stats.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/stats.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/logfactory.dir/build.make tests/sm/CMakeFiles/logfactory.dir/stats.cpp.s
 .PHONY : stats.cpp.s
 
 stress_btree.o: stress_btree.cpp.o
@@ -808,7 +808,7 @@ stress_btree.o: stress_btree.cpp.o
 
 # target to build an object file
 stress_btree.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/stress_btree.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/stress_btree.cpp.o
 .PHONY : stress_btree.cpp.o
 
 stress_btree.i: stress_btree.cpp.i
@@ -816,7 +816,7 @@ stress_btree.i: stress_btree.cpp.i
 
 # target to preprocess a source file
 stress_btree.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/stress_btree.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/stress_btree.cpp.i
 .PHONY : stress_btree.cpp.i
 
 stress_btree.s: stress_btree.cpp.s
@@ -824,7 +824,7 @@ stress_btree.s: stress_btree.cpp.s
 
 # target to generate assembly for a file
 stress_btree.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/stress_btree.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_btree.dir/build.make tests/sm/CMakeFiles/stress_btree.dir/stress_btree.cpp.s
 .PHONY : stress_btree.cpp.s
 
 stress_carray.o: stress_carray.cpp.o
@@ -832,7 +832,7 @@ stress_carray.o: stress_carray.cpp.o
 
 # target to build an object file
 stress_carray.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/stress_carray.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/stress_carray.cpp.o
 .PHONY : stress_carray.cpp.o
 
 stress_carray.i: stress_carray.cpp.i
@@ -840,7 +840,7 @@ stress_carray.i: stress_carray.cpp.i
 
 # target to preprocess a source file
 stress_carray.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/stress_carray.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/stress_carray.cpp.i
 .PHONY : stress_carray.cpp.i
 
 stress_carray.s: stress_carray.cpp.s
@@ -848,7 +848,7 @@ stress_carray.s: stress_carray.cpp.s
 
 # target to generate assembly for a file
 stress_carray.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/stress_carray.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_carray.dir/build.make tests/sm/CMakeFiles/stress_carray.dir/stress_carray.cpp.s
 .PHONY : stress_carray.cpp.s
 
 stress_cleaner.o: stress_cleaner.cpp.o
@@ -856,7 +856,7 @@ stress_cleaner.o: stress_cleaner.cpp.o
 
 # target to build an object file
 stress_cleaner.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/stress_cleaner.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/stress_cleaner.cpp.o
 .PHONY : stress_cleaner.cpp.o
 
 stress_cleaner.i: stress_cleaner.cpp.i
@@ -864,7 +864,7 @@ stress_cleaner.i: stress_cleaner.cpp.i
 
 # target to preprocess a source file
 stress_cleaner.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/stress_cleaner.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/stress_cleaner.cpp.i
 .PHONY : stress_cleaner.cpp.i
 
 stress_cleaner.s: stress_cleaner.cpp.s
@@ -872,7 +872,7 @@ stress_cleaner.s: stress_cleaner.cpp.s
 
 # target to generate assembly for a file
 stress_cleaner.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/stress_cleaner.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/stress_cleaner.dir/build.make tests/sm/CMakeFiles/stress_cleaner.dir/stress_cleaner.cpp.s
 .PHONY : stress_cleaner.cpp.s
 
 test_alloc.o: test_alloc.cpp.o
@@ -880,7 +880,7 @@ test_alloc.o: test_alloc.cpp.o
 
 # target to build an object file
 test_alloc.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/test_alloc.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/test_alloc.cpp.o
 .PHONY : test_alloc.cpp.o
 
 test_alloc.i: test_alloc.cpp.i
@@ -888,7 +888,7 @@ test_alloc.i: test_alloc.cpp.i
 
 # target to preprocess a source file
 test_alloc.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/test_alloc.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/test_alloc.cpp.i
 .PHONY : test_alloc.cpp.i
 
 test_alloc.s: test_alloc.cpp.s
@@ -896,7 +896,7 @@ test_alloc.s: test_alloc.cpp.s
 
 # target to generate assembly for a file
 test_alloc.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/test_alloc.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_alloc.dir/build.make tests/sm/CMakeFiles/test_alloc.dir/test_alloc.cpp.s
 .PHONY : test_alloc.cpp.s
 
 test_bf_tree.o: test_bf_tree.cpp.o
@@ -904,7 +904,7 @@ test_bf_tree.o: test_bf_tree.cpp.o
 
 # target to build an object file
 test_bf_tree.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/test_bf_tree.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/test_bf_tree.cpp.o
 .PHONY : test_bf_tree.cpp.o
 
 test_bf_tree.i: test_bf_tree.cpp.i
@@ -912,7 +912,7 @@ test_bf_tree.i: test_bf_tree.cpp.i
 
 # target to preprocess a source file
 test_bf_tree.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/test_bf_tree.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/test_bf_tree.cpp.i
 .PHONY : test_bf_tree.cpp.i
 
 test_bf_tree.s: test_bf_tree.cpp.s
@@ -920,7 +920,7 @@ test_bf_tree.s: test_bf_tree.cpp.s
 
 # target to generate assembly for a file
 test_bf_tree.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/test_bf_tree.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_bf_tree.dir/build.make tests/sm/CMakeFiles/test_bf_tree.dir/test_bf_tree.cpp.s
 .PHONY : test_bf_tree.cpp.s
 
 test_btree_basic.o: test_btree_basic.cpp.o
@@ -928,7 +928,7 @@ test_btree_basic.o: test_btree_basic.cpp.o
 
 # target to build an object file
 test_btree_basic.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/test_btree_basic.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/test_btree_basic.cpp.o
 .PHONY : test_btree_basic.cpp.o
 
 test_btree_basic.i: test_btree_basic.cpp.i
@@ -936,7 +936,7 @@ test_btree_basic.i: test_btree_basic.cpp.i
 
 # target to preprocess a source file
 test_btree_basic.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/test_btree_basic.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/test_btree_basic.cpp.i
 .PHONY : test_btree_basic.cpp.i
 
 test_btree_basic.s: test_btree_basic.cpp.s
@@ -944,7 +944,7 @@ test_btree_basic.s: test_btree_basic.cpp.s
 
 # target to generate assembly for a file
 test_btree_basic.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/test_btree_basic.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_basic.dir/build.make tests/sm/CMakeFiles/test_btree_basic.dir/test_btree_basic.cpp.s
 .PHONY : test_btree_basic.cpp.s
 
 test_btree_create.o: test_btree_create.cpp.o
@@ -952,7 +952,7 @@ test_btree_create.o: test_btree_create.cpp.o
 
 # target to build an object file
 test_btree_create.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/test_btree_create.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/test_btree_create.cpp.o
 .PHONY : test_btree_create.cpp.o
 
 test_btree_create.i: test_btree_create.cpp.i
@@ -960,7 +960,7 @@ test_btree_create.i: test_btree_create.cpp.i
 
 # target to preprocess a source file
 test_btree_create.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/test_btree_create.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/test_btree_create.cpp.i
 .PHONY : test_btree_create.cpp.i
 
 test_btree_create.s: test_btree_create.cpp.s
@@ -968,7 +968,7 @@ test_btree_create.s: test_btree_create.cpp.s
 
 # target to generate assembly for a file
 test_btree_create.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/test_btree_create.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_create.dir/build.make tests/sm/CMakeFiles/test_btree_create.dir/test_btree_create.cpp.s
 .PHONY : test_btree_create.cpp.s
 
 test_btree_cursor.o: test_btree_cursor.cpp.o
@@ -976,7 +976,7 @@ test_btree_cursor.o: test_btree_cursor.cpp.o
 
 # target to build an object file
 test_btree_cursor.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/test_btree_cursor.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/test_btree_cursor.cpp.o
 .PHONY : test_btree_cursor.cpp.o
 
 test_btree_cursor.i: test_btree_cursor.cpp.i
@@ -984,7 +984,7 @@ test_btree_cursor.i: test_btree_cursor.cpp.i
 
 # target to preprocess a source file
 test_btree_cursor.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/test_btree_cursor.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/test_btree_cursor.cpp.i
 .PHONY : test_btree_cursor.cpp.i
 
 test_btree_cursor.s: test_btree_cursor.cpp.s
@@ -992,7 +992,7 @@ test_btree_cursor.s: test_btree_cursor.cpp.s
 
 # target to generate assembly for a file
 test_btree_cursor.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/test_btree_cursor.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_cursor.dir/build.make tests/sm/CMakeFiles/test_btree_cursor.dir/test_btree_cursor.cpp.s
 .PHONY : test_btree_cursor.cpp.s
 
 test_btree_ghost.o: test_btree_ghost.cpp.o
@@ -1000,7 +1000,7 @@ test_btree_ghost.o: test_btree_ghost.cpp.o
 
 # target to build an object file
 test_btree_ghost.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/test_btree_ghost.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/test_btree_ghost.cpp.o
 .PHONY : test_btree_ghost.cpp.o
 
 test_btree_ghost.i: test_btree_ghost.cpp.i
@@ -1008,7 +1008,7 @@ test_btree_ghost.i: test_btree_ghost.cpp.i
 
 # target to preprocess a source file
 test_btree_ghost.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/test_btree_ghost.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/test_btree_ghost.cpp.i
 .PHONY : test_btree_ghost.cpp.i
 
 test_btree_ghost.s: test_btree_ghost.cpp.s
@@ -1016,7 +1016,7 @@ test_btree_ghost.s: test_btree_ghost.cpp.s
 
 # target to generate assembly for a file
 test_btree_ghost.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/test_btree_ghost.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_ghost.dir/build.make tests/sm/CMakeFiles/test_btree_ghost.dir/test_btree_ghost.cpp.s
 .PHONY : test_btree_ghost.cpp.s
 
 test_btree_insert_100K.o: test_btree_insert_100K.cpp.o
@@ -1024,7 +1024,7 @@ test_btree_insert_100K.o: test_btree_insert_100K.cpp.o
 
 # target to build an object file
 test_btree_insert_100K.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/test_btree_insert_100K.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/test_btree_insert_100K.cpp.o
 .PHONY : test_btree_insert_100K.cpp.o
 
 test_btree_insert_100K.i: test_btree_insert_100K.cpp.i
@@ -1032,7 +1032,7 @@ test_btree_insert_100K.i: test_btree_insert_100K.cpp.i
 
 # target to preprocess a source file
 test_btree_insert_100K.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/test_btree_insert_100K.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/test_btree_insert_100K.cpp.i
 .PHONY : test_btree_insert_100K.cpp.i
 
 test_btree_insert_100K.s: test_btree_insert_100K.cpp.s
@@ -1040,7 +1040,7 @@ test_btree_insert_100K.s: test_btree_insert_100K.cpp.s
 
 # target to generate assembly for a file
 test_btree_insert_100K.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/test_btree_insert_100K.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_insert_100K.dir/build.make tests/sm/CMakeFiles/test_btree_insert_100K.dir/test_btree_insert_100K.cpp.s
 .PHONY : test_btree_insert_100K.cpp.s
 
 test_btree_keytrunc.o: test_btree_keytrunc.cpp.o
@@ -1048,7 +1048,7 @@ test_btree_keytrunc.o: test_btree_keytrunc.cpp.o
 
 # target to build an object file
 test_btree_keytrunc.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/test_btree_keytrunc.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/test_btree_keytrunc.cpp.o
 .PHONY : test_btree_keytrunc.cpp.o
 
 test_btree_keytrunc.i: test_btree_keytrunc.cpp.i
@@ -1056,7 +1056,7 @@ test_btree_keytrunc.i: test_btree_keytrunc.cpp.i
 
 # target to preprocess a source file
 test_btree_keytrunc.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/test_btree_keytrunc.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/test_btree_keytrunc.cpp.i
 .PHONY : test_btree_keytrunc.cpp.i
 
 test_btree_keytrunc.s: test_btree_keytrunc.cpp.s
@@ -1064,7 +1064,7 @@ test_btree_keytrunc.s: test_btree_keytrunc.cpp.s
 
 # target to generate assembly for a file
 test_btree_keytrunc.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/test_btree_keytrunc.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_keytrunc.dir/build.make tests/sm/CMakeFiles/test_btree_keytrunc.dir/test_btree_keytrunc.cpp.s
 .PHONY : test_btree_keytrunc.cpp.s
 
 test_btree_page_h.o: test_btree_page_h.cpp.o
@@ -1072,7 +1072,7 @@ test_btree_page_h.o: test_btree_page_h.cpp.o
 
 # target to build an object file
 test_btree_page_h.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/test_btree_page_h.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/test_btree_page_h.cpp.o
 .PHONY : test_btree_page_h.cpp.o
 
 test_btree_page_h.i: test_btree_page_h.cpp.i
@@ -1080,7 +1080,7 @@ test_btree_page_h.i: test_btree_page_h.cpp.i
 
 # target to preprocess a source file
 test_btree_page_h.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/test_btree_page_h.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/test_btree_page_h.cpp.i
 .PHONY : test_btree_page_h.cpp.i
 
 test_btree_page_h.s: test_btree_page_h.cpp.s
@@ -1088,7 +1088,7 @@ test_btree_page_h.s: test_btree_page_h.cpp.s
 
 # target to generate assembly for a file
 test_btree_page_h.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/test_btree_page_h.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_page_h.dir/build.make tests/sm/CMakeFiles/test_btree_page_h.dir/test_btree_page_h.cpp.s
 .PHONY : test_btree_page_h.cpp.s
 
 test_btree_rollback.o: test_btree_rollback.cpp.o
@@ -1096,7 +1096,7 @@ test_btree_rollback.o: test_btree_rollback.cpp.o
 
 # target to build an object file
 test_btree_rollback.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/test_btree_rollback.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/test_btree_rollback.cpp.o
 .PHONY : test_btree_rollback.cpp.o
 
 test_btree_rollback.i: test_btree_rollback.cpp.i
@@ -1104,7 +1104,7 @@ test_btree_rollback.i: test_btree_rollback.cpp.i
 
 # target to preprocess a source file
 test_btree_rollback.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/test_btree_rollback.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/test_btree_rollback.cpp.i
 .PHONY : test_btree_rollback.cpp.i
 
 test_btree_rollback.s: test_btree_rollback.cpp.s
@@ -1112,7 +1112,7 @@ test_btree_rollback.s: test_btree_rollback.cpp.s
 
 # target to generate assembly for a file
 test_btree_rollback.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/test_btree_rollback.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_rollback.dir/build.make tests/sm/CMakeFiles/test_btree_rollback.dir/test_btree_rollback.cpp.s
 .PHONY : test_btree_rollback.cpp.s
 
 test_btree_verify.o: test_btree_verify.cpp.o
@@ -1120,7 +1120,7 @@ test_btree_verify.o: test_btree_verify.cpp.o
 
 # target to build an object file
 test_btree_verify.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/test_btree_verify.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/test_btree_verify.cpp.o
 .PHONY : test_btree_verify.cpp.o
 
 test_btree_verify.i: test_btree_verify.cpp.i
@@ -1128,7 +1128,7 @@ test_btree_verify.i: test_btree_verify.cpp.i
 
 # target to preprocess a source file
 test_btree_verify.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/test_btree_verify.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/test_btree_verify.cpp.i
 .PHONY : test_btree_verify.cpp.i
 
 test_btree_verify.s: test_btree_verify.cpp.s
@@ -1136,7 +1136,7 @@ test_btree_verify.s: test_btree_verify.cpp.s
 
 # target to generate assembly for a file
 test_btree_verify.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/test_btree_verify.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_btree_verify.dir/build.make tests/sm/CMakeFiles/test_btree_verify.dir/test_btree_verify.cpp.s
 .PHONY : test_btree_verify.cpp.s
 
 test_chain_xct.o: test_chain_xct.cpp.o
@@ -1144,7 +1144,7 @@ test_chain_xct.o: test_chain_xct.cpp.o
 
 # target to build an object file
 test_chain_xct.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/test_chain_xct.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/test_chain_xct.cpp.o
 .PHONY : test_chain_xct.cpp.o
 
 test_chain_xct.i: test_chain_xct.cpp.i
@@ -1152,7 +1152,7 @@ test_chain_xct.i: test_chain_xct.cpp.i
 
 # target to preprocess a source file
 test_chain_xct.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/test_chain_xct.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/test_chain_xct.cpp.i
 .PHONY : test_chain_xct.cpp.i
 
 test_chain_xct.s: test_chain_xct.cpp.s
@@ -1160,7 +1160,7 @@ test_chain_xct.s: test_chain_xct.cpp.s
 
 # target to generate assembly for a file
 test_chain_xct.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/test_chain_xct.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_chain_xct.dir/build.make tests/sm/CMakeFiles/test_chain_xct.dir/test_chain_xct.cpp.s
 .PHONY : test_chain_xct.cpp.s
 
 test_checkpoint.o: test_checkpoint.cpp.o
@@ -1168,7 +1168,7 @@ test_checkpoint.o: test_checkpoint.cpp.o
 
 # target to build an object file
 test_checkpoint.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/test_checkpoint.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/test_checkpoint.cpp.o
 .PHONY : test_checkpoint.cpp.o
 
 test_checkpoint.i: test_checkpoint.cpp.i
@@ -1176,7 +1176,7 @@ test_checkpoint.i: test_checkpoint.cpp.i
 
 # target to preprocess a source file
 test_checkpoint.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/test_checkpoint.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/test_checkpoint.cpp.i
 .PHONY : test_checkpoint.cpp.i
 
 test_checkpoint.s: test_checkpoint.cpp.s
@@ -1184,7 +1184,7 @@ test_checkpoint.s: test_checkpoint.cpp.s
 
 # target to generate assembly for a file
 test_checkpoint.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/test_checkpoint.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checkpoint.dir/build.make tests/sm/CMakeFiles/test_checkpoint.dir/test_checkpoint.cpp.s
 .PHONY : test_checkpoint.cpp.s
 
 test_checksum.o: test_checksum.cpp.o
@@ -1192,7 +1192,7 @@ test_checksum.o: test_checksum.cpp.o
 
 # target to build an object file
 test_checksum.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/test_checksum.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/test_checksum.cpp.o
 .PHONY : test_checksum.cpp.o
 
 test_checksum.i: test_checksum.cpp.i
@@ -1200,7 +1200,7 @@ test_checksum.i: test_checksum.cpp.i
 
 # target to preprocess a source file
 test_checksum.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/test_checksum.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/test_checksum.cpp.i
 .PHONY : test_checksum.cpp.i
 
 test_checksum.s: test_checksum.cpp.s
@@ -1208,7 +1208,7 @@ test_checksum.s: test_checksum.cpp.s
 
 # target to generate assembly for a file
 test_checksum.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/test_checksum.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_checksum.dir/build.make tests/sm/CMakeFiles/test_checksum.dir/test_checksum.cpp.s
 .PHONY : test_checksum.cpp.s
 
 test_cleaner.o: test_cleaner.cpp.o
@@ -1216,7 +1216,7 @@ test_cleaner.o: test_cleaner.cpp.o
 
 # target to build an object file
 test_cleaner.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/test_cleaner.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/test_cleaner.cpp.o
 .PHONY : test_cleaner.cpp.o
 
 test_cleaner.i: test_cleaner.cpp.i
@@ -1224,7 +1224,7 @@ test_cleaner.i: test_cleaner.cpp.i
 
 # target to preprocess a source file
 test_cleaner.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/test_cleaner.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/test_cleaner.cpp.i
 .PHONY : test_cleaner.cpp.i
 
 test_cleaner.s: test_cleaner.cpp.s
@@ -1232,7 +1232,7 @@ test_cleaner.s: test_cleaner.cpp.s
 
 # target to generate assembly for a file
 test_cleaner.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/test_cleaner.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_cleaner.dir/build.make tests/sm/CMakeFiles/test_cleaner.dir/test_cleaner.cpp.s
 .PHONY : test_cleaner.cpp.s
 
 test_crash.o: test_crash.cpp.o
@@ -1240,7 +1240,7 @@ test_crash.o: test_crash.cpp.o
 
 # target to build an object file
 test_crash.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/test_crash.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/test_crash.cpp.o
 .PHONY : test_crash.cpp.o
 
 test_crash.i: test_crash.cpp.i
@@ -1248,7 +1248,7 @@ test_crash.i: test_crash.cpp.i
 
 # target to preprocess a source file
 test_crash.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/test_crash.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/test_crash.cpp.i
 .PHONY : test_crash.cpp.i
 
 test_crash.s: test_crash.cpp.s
@@ -1256,7 +1256,7 @@ test_crash.s: test_crash.cpp.s
 
 # target to generate assembly for a file
 test_crash.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/test_crash.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_crash.dir/build.make tests/sm/CMakeFiles/test_crash.dir/test_crash.cpp.s
 .PHONY : test_crash.cpp.s
 
 test_deadlock.o: test_deadlock.cpp.o
@@ -1264,7 +1264,7 @@ test_deadlock.o: test_deadlock.cpp.o
 
 # target to build an object file
 test_deadlock.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/test_deadlock.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/test_deadlock.cpp.o
 .PHONY : test_deadlock.cpp.o
 
 test_deadlock.i: test_deadlock.cpp.i
@@ -1272,7 +1272,7 @@ test_deadlock.i: test_deadlock.cpp.i
 
 # target to preprocess a source file
 test_deadlock.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/test_deadlock.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/test_deadlock.cpp.i
 .PHONY : test_deadlock.cpp.i
 
 test_deadlock.s: test_deadlock.cpp.s
@@ -1280,7 +1280,7 @@ test_deadlock.s: test_deadlock.cpp.s
 
 # target to generate assembly for a file
 test_deadlock.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/test_deadlock.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_deadlock.dir/build.make tests/sm/CMakeFiles/test_deadlock.dir/test_deadlock.cpp.s
 .PHONY : test_deadlock.cpp.s
 
 test_elr.o: test_elr.cpp.o
@@ -1288,7 +1288,7 @@ test_elr.o: test_elr.cpp.o
 
 # target to build an object file
 test_elr.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/test_elr.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/test_elr.cpp.o
 .PHONY : test_elr.cpp.o
 
 test_elr.i: test_elr.cpp.i
@@ -1296,7 +1296,7 @@ test_elr.i: test_elr.cpp.i
 
 # target to preprocess a source file
 test_elr.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/test_elr.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/test_elr.cpp.i
 .PHONY : test_elr.cpp.i
 
 test_elr.s: test_elr.cpp.s
@@ -1304,7 +1304,7 @@ test_elr.s: test_elr.cpp.s
 
 # target to generate assembly for a file
 test_elr.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/test_elr.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_elr.dir/build.make tests/sm/CMakeFiles/test_elr.dir/test_elr.cpp.s
 .PHONY : test_elr.cpp.s
 
 test_emlsn.o: test_emlsn.cpp.o
@@ -1312,7 +1312,7 @@ test_emlsn.o: test_emlsn.cpp.o
 
 # target to build an object file
 test_emlsn.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/test_emlsn.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/test_emlsn.cpp.o
 .PHONY : test_emlsn.cpp.o
 
 test_emlsn.i: test_emlsn.cpp.i
@@ -1320,7 +1320,7 @@ test_emlsn.i: test_emlsn.cpp.i
 
 # target to preprocess a source file
 test_emlsn.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/test_emlsn.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/test_emlsn.cpp.i
 .PHONY : test_emlsn.cpp.i
 
 test_emlsn.s: test_emlsn.cpp.s
@@ -1328,7 +1328,7 @@ test_emlsn.s: test_emlsn.cpp.s
 
 # target to generate assembly for a file
 test_emlsn.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/test_emlsn.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_emlsn.dir/build.make tests/sm/CMakeFiles/test_emlsn.dir/test_emlsn.cpp.s
 .PHONY : test_emlsn.cpp.s
 
 test_insert_many.o: test_insert_many.cpp.o
@@ -1336,7 +1336,7 @@ test_insert_many.o: test_insert_many.cpp.o
 
 # target to build an object file
 test_insert_many.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/test_insert_many.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/test_insert_many.cpp.o
 .PHONY : test_insert_many.cpp.o
 
 test_insert_many.i: test_insert_many.cpp.i
@@ -1344,7 +1344,7 @@ test_insert_many.i: test_insert_many.cpp.i
 
 # target to preprocess a source file
 test_insert_many.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/test_insert_many.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/test_insert_many.cpp.i
 .PHONY : test_insert_many.cpp.i
 
 test_insert_many.s: test_insert_many.cpp.s
@@ -1352,7 +1352,7 @@ test_insert_many.s: test_insert_many.cpp.s
 
 # target to generate assembly for a file
 test_insert_many.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/test_insert_many.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_insert_many.dir/build.make tests/sm/CMakeFiles/test_insert_many.dir/test_insert_many.cpp.s
 .PHONY : test_insert_many.cpp.s
 
 test_intent_lock.o: test_intent_lock.cpp.o
@@ -1360,7 +1360,7 @@ test_intent_lock.o: test_intent_lock.cpp.o
 
 # target to build an object file
 test_intent_lock.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/test_intent_lock.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/test_intent_lock.cpp.o
 .PHONY : test_intent_lock.cpp.o
 
 test_intent_lock.i: test_intent_lock.cpp.i
@@ -1368,7 +1368,7 @@ test_intent_lock.i: test_intent_lock.cpp.i
 
 # target to preprocess a source file
 test_intent_lock.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/test_intent_lock.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/test_intent_lock.cpp.i
 .PHONY : test_intent_lock.cpp.i
 
 test_intent_lock.s: test_intent_lock.cpp.s
@@ -1376,7 +1376,7 @@ test_intent_lock.s: test_intent_lock.cpp.s
 
 # target to generate assembly for a file
 test_intent_lock.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/test_intent_lock.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_intent_lock.dir/build.make tests/sm/CMakeFiles/test_intent_lock.dir/test_intent_lock.cpp.s
 .PHONY : test_intent_lock.cpp.s
 
 test_latch.o: test_latch.cpp.o
@@ -1384,7 +1384,7 @@ test_latch.o: test_latch.cpp.o
 
 # target to build an object file
 test_latch.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/test_latch.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/test_latch.cpp.o
 .PHONY : test_latch.cpp.o
 
 test_latch.i: test_latch.cpp.i
@@ -1392,7 +1392,7 @@ test_latch.i: test_latch.cpp.i
 
 # target to preprocess a source file
 test_latch.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/test_latch.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/test_latch.cpp.i
 .PHONY : test_latch.cpp.i
 
 test_latch.s: test_latch.cpp.s
@@ -1400,7 +1400,7 @@ test_latch.s: test_latch.cpp.s
 
 # target to generate assembly for a file
 test_latch.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/test_latch.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_latch.dir/build.make tests/sm/CMakeFiles/test_latch.dir/test_latch.cpp.s
 .PHONY : test_latch.cpp.s
 
 test_lock_cache.o: test_lock_cache.cpp.o
@@ -1408,7 +1408,7 @@ test_lock_cache.o: test_lock_cache.cpp.o
 
 # target to build an object file
 test_lock_cache.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/test_lock_cache.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/test_lock_cache.cpp.o
 .PHONY : test_lock_cache.cpp.o
 
 test_lock_cache.i: test_lock_cache.cpp.i
@@ -1416,7 +1416,7 @@ test_lock_cache.i: test_lock_cache.cpp.i
 
 # target to preprocess a source file
 test_lock_cache.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/test_lock_cache.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/test_lock_cache.cpp.i
 .PHONY : test_lock_cache.cpp.i
 
 test_lock_cache.s: test_lock_cache.cpp.s
@@ -1424,7 +1424,7 @@ test_lock_cache.s: test_lock_cache.cpp.s
 
 # target to generate assembly for a file
 test_lock_cache.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/test_lock_cache.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_cache.dir/build.make tests/sm/CMakeFiles/test_lock_cache.dir/test_lock_cache.cpp.s
 .PHONY : test_lock_cache.cpp.s
 
 test_lock_okvl.o: test_lock_okvl.cpp.o
@@ -1432,7 +1432,7 @@ test_lock_okvl.o: test_lock_okvl.cpp.o
 
 # target to build an object file
 test_lock_okvl.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/test_lock_okvl.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/test_lock_okvl.cpp.o
 .PHONY : test_lock_okvl.cpp.o
 
 test_lock_okvl.i: test_lock_okvl.cpp.i
@@ -1440,7 +1440,7 @@ test_lock_okvl.i: test_lock_okvl.cpp.i
 
 # target to preprocess a source file
 test_lock_okvl.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/test_lock_okvl.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/test_lock_okvl.cpp.i
 .PHONY : test_lock_okvl.cpp.i
 
 test_lock_okvl.s: test_lock_okvl.cpp.s
@@ -1448,7 +1448,7 @@ test_lock_okvl.s: test_lock_okvl.cpp.s
 
 # target to generate assembly for a file
 test_lock_okvl.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/test_lock_okvl.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_okvl.dir/build.make tests/sm/CMakeFiles/test_lock_okvl.dir/test_lock_okvl.cpp.s
 .PHONY : test_lock_okvl.cpp.s
 
 test_lock_raw.o: test_lock_raw.cpp.o
@@ -1456,7 +1456,7 @@ test_lock_raw.o: test_lock_raw.cpp.o
 
 # target to build an object file
 test_lock_raw.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/test_lock_raw.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/test_lock_raw.cpp.o
 .PHONY : test_lock_raw.cpp.o
 
 test_lock_raw.i: test_lock_raw.cpp.i
@@ -1464,7 +1464,7 @@ test_lock_raw.i: test_lock_raw.cpp.i
 
 # target to preprocess a source file
 test_lock_raw.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/test_lock_raw.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/test_lock_raw.cpp.i
 .PHONY : test_lock_raw.cpp.i
 
 test_lock_raw.s: test_lock_raw.cpp.s
@@ -1472,7 +1472,7 @@ test_lock_raw.s: test_lock_raw.cpp.s
 
 # target to generate assembly for a file
 test_lock_raw.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/test_lock_raw.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lock_raw.dir/build.make tests/sm/CMakeFiles/test_lock_raw.dir/test_lock_raw.cpp.s
 .PHONY : test_lock_raw.cpp.s
 
 test_lockid.o: test_lockid.cpp.o
@@ -1480,7 +1480,7 @@ test_lockid.o: test_lockid.cpp.o
 
 # target to build an object file
 test_lockid.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/test_lockid.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/test_lockid.cpp.o
 .PHONY : test_lockid.cpp.o
 
 test_lockid.i: test_lockid.cpp.i
@@ -1488,7 +1488,7 @@ test_lockid.i: test_lockid.cpp.i
 
 # target to preprocess a source file
 test_lockid.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/test_lockid.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/test_lockid.cpp.i
 .PHONY : test_lockid.cpp.i
 
 test_lockid.s: test_lockid.cpp.s
@@ -1496,7 +1496,7 @@ test_lockid.s: test_lockid.cpp.s
 
 # target to generate assembly for a file
 test_lockid.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/test_lockid.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_lockid.dir/build.make tests/sm/CMakeFiles/test_lockid.dir/test_lockid.cpp.s
 .PHONY : test_lockid.cpp.s
 
 test_log_lsn_tracker.o: test_log_lsn_tracker.cpp.o
@@ -1504,7 +1504,7 @@ test_log_lsn_tracker.o: test_log_lsn_tracker.cpp.o
 
 # target to build an object file
 test_log_lsn_tracker.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/test_log_lsn_tracker.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/test_log_lsn_tracker.cpp.o
 .PHONY : test_log_lsn_tracker.cpp.o
 
 test_log_lsn_tracker.i: test_log_lsn_tracker.cpp.i
@@ -1512,7 +1512,7 @@ test_log_lsn_tracker.i: test_log_lsn_tracker.cpp.i
 
 # target to preprocess a source file
 test_log_lsn_tracker.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/test_log_lsn_tracker.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/test_log_lsn_tracker.cpp.i
 .PHONY : test_log_lsn_tracker.cpp.i
 
 test_log_lsn_tracker.s: test_log_lsn_tracker.cpp.s
@@ -1520,7 +1520,7 @@ test_log_lsn_tracker.s: test_log_lsn_tracker.cpp.s
 
 # target to generate assembly for a file
 test_log_lsn_tracker.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/test_log_lsn_tracker.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_log_lsn_tracker.dir/build.make tests/sm/CMakeFiles/test_log_lsn_tracker.dir/test_log_lsn_tracker.cpp.s
 .PHONY : test_log_lsn_tracker.cpp.s
 
 test_logfactory.o: test_logfactory.cpp.o
@@ -1528,7 +1528,7 @@ test_logfactory.o: test_logfactory.cpp.o
 
 # target to build an object file
 test_logfactory.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/test_logfactory.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/test_logfactory.cpp.o
 .PHONY : test_logfactory.cpp.o
 
 test_logfactory.i: test_logfactory.cpp.i
@@ -1536,7 +1536,7 @@ test_logfactory.i: test_logfactory.cpp.i
 
 # target to preprocess a source file
 test_logfactory.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/test_logfactory.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/test_logfactory.cpp.i
 .PHONY : test_logfactory.cpp.i
 
 test_logfactory.s: test_logfactory.cpp.s
@@ -1544,7 +1544,7 @@ test_logfactory.s: test_logfactory.cpp.s
 
 # target to generate assembly for a file
 test_logfactory.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/test_logfactory.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_logfactory.dir/build.make tests/sm/CMakeFiles/test_logfactory.dir/test_logfactory.cpp.s
 .PHONY : test_logfactory.cpp.s
 
 test_mem_mgmt.o: test_mem_mgmt.cpp.o
@@ -1552,7 +1552,7 @@ test_mem_mgmt.o: test_mem_mgmt.cpp.o
 
 # target to build an object file
 test_mem_mgmt.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/test_mem_mgmt.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/test_mem_mgmt.cpp.o
 .PHONY : test_mem_mgmt.cpp.o
 
 test_mem_mgmt.i: test_mem_mgmt.cpp.i
@@ -1560,7 +1560,7 @@ test_mem_mgmt.i: test_mem_mgmt.cpp.i
 
 # target to preprocess a source file
 test_mem_mgmt.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/test_mem_mgmt.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/test_mem_mgmt.cpp.i
 .PHONY : test_mem_mgmt.cpp.i
 
 test_mem_mgmt.s: test_mem_mgmt.cpp.s
@@ -1568,7 +1568,7 @@ test_mem_mgmt.s: test_mem_mgmt.cpp.s
 
 # target to generate assembly for a file
 test_mem_mgmt.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/test_mem_mgmt.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_mem_mgmt.dir/build.make tests/sm/CMakeFiles/test_mem_mgmt.dir/test_mem_mgmt.cpp.s
 .PHONY : test_mem_mgmt.cpp.s
 
 test_page_lsn_chain.o: test_page_lsn_chain.cpp.o
@@ -1576,7 +1576,7 @@ test_page_lsn_chain.o: test_page_lsn_chain.cpp.o
 
 # target to build an object file
 test_page_lsn_chain.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/test_page_lsn_chain.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/test_page_lsn_chain.cpp.o
 .PHONY : test_page_lsn_chain.cpp.o
 
 test_page_lsn_chain.i: test_page_lsn_chain.cpp.i
@@ -1584,7 +1584,7 @@ test_page_lsn_chain.i: test_page_lsn_chain.cpp.i
 
 # target to preprocess a source file
 test_page_lsn_chain.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/test_page_lsn_chain.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/test_page_lsn_chain.cpp.i
 .PHONY : test_page_lsn_chain.cpp.i
 
 test_page_lsn_chain.s: test_page_lsn_chain.cpp.s
@@ -1592,7 +1592,7 @@ test_page_lsn_chain.s: test_page_lsn_chain.cpp.s
 
 # target to generate assembly for a file
 test_page_lsn_chain.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/test_page_lsn_chain.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_page_lsn_chain.dir/build.make tests/sm/CMakeFiles/test_page_lsn_chain.dir/test_page_lsn_chain.cpp.s
 .PHONY : test_page_lsn_chain.cpp.s
 
 test_restart.o: test_restart.cpp.o
@@ -1600,7 +1600,7 @@ test_restart.o: test_restart.cpp.o
 
 # target to build an object file
 test_restart.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/test_restart.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/test_restart.cpp.o
 .PHONY : test_restart.cpp.o
 
 test_restart.i: test_restart.cpp.i
@@ -1608,7 +1608,7 @@ test_restart.i: test_restart.cpp.i
 
 # target to preprocess a source file
 test_restart.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/test_restart.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/test_restart.cpp.i
 .PHONY : test_restart.cpp.i
 
 test_restart.s: test_restart.cpp.s
@@ -1616,7 +1616,7 @@ test_restart.s: test_restart.cpp.s
 
 # target to generate assembly for a file
 test_restart.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/test_restart.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restart.dir/build.make tests/sm/CMakeFiles/test_restart.dir/test_restart.cpp.s
 .PHONY : test_restart.cpp.s
 
 test_restore.o: test_restore.cpp.o
@@ -1624,7 +1624,7 @@ test_restore.o: test_restore.cpp.o
 
 # target to build an object file
 test_restore.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/test_restore.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/test_restore.cpp.o
 .PHONY : test_restore.cpp.o
 
 test_restore.i: test_restore.cpp.i
@@ -1632,7 +1632,7 @@ test_restore.i: test_restore.cpp.i
 
 # target to preprocess a source file
 test_restore.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/test_restore.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/test_restore.cpp.i
 .PHONY : test_restore.cpp.i
 
 test_restore.s: test_restore.cpp.s
@@ -1640,7 +1640,7 @@ test_restore.s: test_restore.cpp.s
 
 # target to generate assembly for a file
 test_restore.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/test_restore.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_restore.dir/build.make tests/sm/CMakeFiles/test_restore.dir/test_restore.cpp.s
 .PHONY : test_restore.cpp.s
 
 test_ringbuffer.o: test_ringbuffer.cpp.o
@@ -1648,7 +1648,7 @@ test_ringbuffer.o: test_ringbuffer.cpp.o
 
 # target to build an object file
 test_ringbuffer.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/test_ringbuffer.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/test_ringbuffer.cpp.o
 .PHONY : test_ringbuffer.cpp.o
 
 test_ringbuffer.i: test_ringbuffer.cpp.i
@@ -1656,7 +1656,7 @@ test_ringbuffer.i: test_ringbuffer.cpp.i
 
 # target to preprocess a source file
 test_ringbuffer.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/test_ringbuffer.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/test_ringbuffer.cpp.i
 .PHONY : test_ringbuffer.cpp.i
 
 test_ringbuffer.s: test_ringbuffer.cpp.s
@@ -1664,7 +1664,7 @@ test_ringbuffer.s: test_ringbuffer.cpp.s
 
 # target to generate assembly for a file
 test_ringbuffer.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/test_ringbuffer.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_ringbuffer.dir/build.make tests/sm/CMakeFiles/test_ringbuffer.dir/test_ringbuffer.cpp.s
 .PHONY : test_ringbuffer.cpp.s
 
 test_spr.o: test_spr.cpp.o
@@ -1672,7 +1672,7 @@ test_spr.o: test_spr.cpp.o
 
 # target to build an object file
 test_spr.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/test_spr.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/test_spr.cpp.o
 .PHONY : test_spr.cpp.o
 
 test_spr.i: test_spr.cpp.i
@@ -1680,7 +1680,7 @@ test_spr.i: test_spr.cpp.i
 
 # target to preprocess a source file
 test_spr.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/test_spr.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/test_spr.cpp.i
 .PHONY : test_spr.cpp.i
 
 test_spr.s: test_spr.cpp.s
@@ -1688,7 +1688,7 @@ test_spr.s: test_spr.cpp.s
 
 # target to generate assembly for a file
 test_spr.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/test_spr.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_spr.dir/build.make tests/sm/CMakeFiles/test_spr.dir/test_spr.cpp.s
 .PHONY : test_spr.cpp.s
 
 test_sys_xct.o: test_sys_xct.cpp.o
@@ -1696,7 +1696,7 @@ test_sys_xct.o: test_sys_xct.cpp.o
 
 # target to build an object file
 test_sys_xct.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/test_sys_xct.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/test_sys_xct.cpp.o
 .PHONY : test_sys_xct.cpp.o
 
 test_sys_xct.i: test_sys_xct.cpp.i
@@ -1704,7 +1704,7 @@ test_sys_xct.i: test_sys_xct.cpp.i
 
 # target to preprocess a source file
 test_sys_xct.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/test_sys_xct.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/test_sys_xct.cpp.i
 .PHONY : test_sys_xct.cpp.i
 
 test_sys_xct.s: test_sys_xct.cpp.s
@@ -1712,7 +1712,7 @@ test_sys_xct.s: test_sys_xct.cpp.s
 
 # target to generate assembly for a file
 test_sys_xct.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/test_sys_xct.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f tests/sm/CMakeFiles/test_sys_xct.dir/build.make tests/sm/CMakeFiles/test_sys_xct.dir/test_sys_xct.cpp.s
 .PHONY : test_sys_xct.cpp.s
 
 # Help Target
@@ -1902,6 +1902,6 @@ help:
 # No rule that depends on this can have commands that come from listfiles
 # because they might be regenerated.
 cmake_check_build_system:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
 .PHONY : cmake_check_build_system
 

@@ -57,10 +57,10 @@ RM = /usr/bin/cmake -E rm -f
 EQUALS = =
 
 # The top-level source directory on which CMake was run.
-CMAKE_SOURCE_DIR = /home/zhangqian/LIPAH-four-1940b05/zero
+CMAKE_SOURCE_DIR = /data/workspace/LIPAH-four-metrics/zero
 
 # The top-level build directory on which CMake was run.
-CMAKE_BINARY_DIR = /home/zhangqian/LIPAH-four-1940b05/zero-build
+CMAKE_BINARY_DIR = /data/workspace/LIPAH-four-metrics/zero-build
 
 #=============================================================================
 # Targets provided globally by CMake.
@@ -142,14 +142,14 @@ install/strip/fast: preinstall/fast
 
 # The main all target
 all: cmake_check_build_system
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles /home/zhangqian/LIPAH-four-1940b05/zero-build/src/cmd/restore//CMakeFiles/progress.marks
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/all
-	$(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles /data/workspace/LIPAH-four-metrics/zero-build/src/cmd/restore//CMakeFiles/progress.marks
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles 0
 .PHONY : all
 
 # The main clean target
 clean:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/clean
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/clean
 .PHONY : clean
 
 # The main clean target
@@ -158,22 +158,22 @@ clean/fast: clean
 
 # Prepare targets for installation.
 preinstall: all
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/preinstall
 .PHONY : preinstall
 
 # Prepare targets for installation.
 preinstall/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/preinstall
 .PHONY : preinstall/fast
 
 # clear depends
 depend:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
 .PHONY : depend
 
 # Convenience name for target.
 src/cmd/restore/CMakeFiles/restore.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/CMakeFiles/restore.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/restore/CMakeFiles/restore.dir/rule
 .PHONY : src/cmd/restore/CMakeFiles/restore.dir/rule
 
 # Convenience name for target.
@@ -182,7 +182,7 @@ restore: src/cmd/restore/CMakeFiles/restore.dir/rule
 
 # fast build rule for target.
 restore/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/build
 .PHONY : restore/fast
 
 genarchive.o: genarchive.cpp.o
@@ -190,7 +190,7 @@ genarchive.o: genarchive.cpp.o
 
 # target to build an object file
 genarchive.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/genarchive.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/genarchive.cpp.o
 .PHONY : genarchive.cpp.o
 
 genarchive.i: genarchive.cpp.i
@@ -198,7 +198,7 @@ genarchive.i: genarchive.cpp.i
 
 # target to preprocess a source file
 genarchive.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/genarchive.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/genarchive.cpp.i
 .PHONY : genarchive.cpp.i
 
 genarchive.s: genarchive.cpp.s
@@ -206,7 +206,7 @@ genarchive.s: genarchive.cpp.s
 
 # target to generate assembly for a file
 genarchive.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/genarchive.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/genarchive.cpp.s
 .PHONY : genarchive.cpp.s
 
 mergeruns.o: mergeruns.cpp.o
@@ -214,7 +214,7 @@ mergeruns.o: mergeruns.cpp.o
 
 # target to build an object file
 mergeruns.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/mergeruns.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/mergeruns.cpp.o
 .PHONY : mergeruns.cpp.o
 
 mergeruns.i: mergeruns.cpp.i
@@ -222,7 +222,7 @@ mergeruns.i: mergeruns.cpp.i
 
 # target to preprocess a source file
 mergeruns.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/mergeruns.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/mergeruns.cpp.i
 .PHONY : mergeruns.cpp.i
 
 mergeruns.s: mergeruns.cpp.s
@@ -230,7 +230,7 @@ mergeruns.s: mergeruns.cpp.s
 
 # target to generate assembly for a file
 mergeruns.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/mergeruns.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/restore/CMakeFiles/restore.dir/build.make src/cmd/restore/CMakeFiles/restore.dir/mergeruns.cpp.s
 .PHONY : mergeruns.cpp.s
 
 # Help Target
@@ -264,6 +264,6 @@ help:
 # No rule that depends on this can have commands that come from listfiles
 # because they might be regenerated.
 cmake_check_build_system:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
 .PHONY : cmake_check_build_system
 

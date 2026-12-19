@@ -57,10 +57,10 @@ RM = /usr/bin/cmake -E rm -f
 EQUALS = =
 
 # The top-level source directory on which CMake was run.
-CMAKE_SOURCE_DIR = /home/zhangqian/LIPAH-four-1940b05/zero
+CMAKE_SOURCE_DIR = /data/workspace/LIPAH-four-metrics/zero
 
 # The top-level build directory on which CMake was run.
-CMAKE_BINARY_DIR = /home/zhangqian/LIPAH-four-1940b05/zero-build
+CMAKE_BINARY_DIR = /data/workspace/LIPAH-four-metrics/zero-build
 
 #=============================================================================
 # Targets provided globally by CMake.
@@ -142,9 +142,9 @@ install/strip/fast: preinstall/fast
 
 # The main all target
 all: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles /home/zhangqian/LIPAH-four-1940b05/zero-build//CMakeFiles/progress.marks
+	$(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles /data/workspace/LIPAH-four-metrics/zero-build//CMakeFiles/progress.marks
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 all
-	$(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles 0
+	$(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles 0
 .PHONY : all
 
 # The main clean target

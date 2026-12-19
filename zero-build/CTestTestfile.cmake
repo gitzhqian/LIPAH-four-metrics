@@ -1,6 +1,6 @@
 # CMake generated Testfile for 
-# Source directory: /home/zhangqian/LIPAH-four-1940b05/zero
-# Build directory: /home/zhangqian/LIPAH-four-1940b05/zero-build
+# Source directory: /data/workspace/LIPAH-four-metrics/zero
+# Build directory: /data/workspace/LIPAH-four-metrics/zero-build
 # 
 # This file includes the relevant testing commands required for 
 # testing this directory and lists subdirectories to be tested as well.

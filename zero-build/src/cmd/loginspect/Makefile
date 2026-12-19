@@ -57,10 +57,10 @@ RM = /usr/bin/cmake -E rm -f
 EQUALS = =
 
 # The top-level source directory on which CMake was run.
-CMAKE_SOURCE_DIR = /home/zhangqian/LIPAH-four-1940b05/zero
+CMAKE_SOURCE_DIR = /data/workspace/LIPAH-four-metrics/zero
 
 # The top-level build directory on which CMake was run.
-CMAKE_BINARY_DIR = /home/zhangqian/LIPAH-four-1940b05/zero-build
+CMAKE_BINARY_DIR = /data/workspace/LIPAH-four-metrics/zero-build
 
 #=============================================================================
 # Targets provided globally by CMake.
@@ -142,14 +142,14 @@ install/strip/fast: preinstall/fast
 
 # The main all target
 all: cmake_check_build_system
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles /home/zhangqian/LIPAH-four-1940b05/zero-build/src/cmd/loginspect//CMakeFiles/progress.marks
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/all
-	$(CMAKE_COMMAND) -E cmake_progress_start /home/zhangqian/LIPAH-four-1940b05/zero-build/CMakeFiles 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles /data/workspace/LIPAH-four-metrics/zero-build/src/cmd/loginspect//CMakeFiles/progress.marks
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /data/workspace/LIPAH-four-metrics/zero-build/CMakeFiles 0
 .PHONY : all
 
 # The main clean target
 clean:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/clean
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/clean
 .PHONY : clean
 
 # The main clean target
@@ -158,22 +158,22 @@ clean/fast: clean
 
 # Prepare targets for installation.
 preinstall: all
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/preinstall
 .PHONY : preinstall
 
 # Prepare targets for installation.
 preinstall/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/preinstall
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/preinstall
 .PHONY : preinstall/fast
 
 # clear depends
 depend:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 1
 .PHONY : depend
 
 # Convenience name for target.
 src/cmd/loginspect/CMakeFiles/loginspect.dir/rule:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/CMakeFiles/loginspect.dir/rule
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 src/cmd/loginspect/CMakeFiles/loginspect.dir/rule
 .PHONY : src/cmd/loginspect/CMakeFiles/loginspect.dir/rule
 
 # Convenience name for target.
@@ -182,7 +182,7 @@ loginspect: src/cmd/loginspect/CMakeFiles/loginspect.dir/rule
 
 # fast build rule for target.
 loginspect/fast:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/build
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/build
 .PHONY : loginspect/fast
 
 addbackup.o: addbackup.cpp.o
@@ -190,7 +190,7 @@ addbackup.o: addbackup.cpp.o
 
 # target to build an object file
 addbackup.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/addbackup.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/addbackup.cpp.o
 .PHONY : addbackup.cpp.o
 
 addbackup.i: addbackup.cpp.i
@@ -198,7 +198,7 @@ addbackup.i: addbackup.cpp.i
 
 # target to preprocess a source file
 addbackup.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/addbackup.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/addbackup.cpp.i
 .PHONY : addbackup.cpp.i
 
 addbackup.s: addbackup.cpp.s
@@ -206,7 +206,7 @@ addbackup.s: addbackup.cpp.s
 
 # target to generate assembly for a file
 addbackup.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/addbackup.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/addbackup.cpp.s
 .PHONY : addbackup.cpp.s
 
 agglog.o: agglog.cpp.o
@@ -214,7 +214,7 @@ agglog.o: agglog.cpp.o
 
 # target to build an object file
 agglog.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/agglog.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/agglog.cpp.o
 .PHONY : agglog.cpp.o
 
 agglog.i: agglog.cpp.i
@@ -222,7 +222,7 @@ agglog.i: agglog.cpp.i
 
 # target to preprocess a source file
 agglog.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/agglog.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/agglog.cpp.i
 .PHONY : agglog.cpp.i
 
 agglog.s: agglog.cpp.s
@@ -230,7 +230,7 @@ agglog.s: agglog.cpp.s
 
 # target to generate assembly for a file
 agglog.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/agglog.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/agglog.cpp.s
 .PHONY : agglog.cpp.s
 
 archstats.o: archstats.cpp.o
@@ -238,7 +238,7 @@ archstats.o: archstats.cpp.o
 
 # target to build an object file
 archstats.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/archstats.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/archstats.cpp.o
 .PHONY : archstats.cpp.o
 
 archstats.i: archstats.cpp.i
@@ -246,7 +246,7 @@ archstats.i: archstats.cpp.i
 
 # target to preprocess a source file
 archstats.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/archstats.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/archstats.cpp.i
 .PHONY : archstats.cpp.i
 
 archstats.s: archstats.cpp.s
@@ -254,7 +254,7 @@ archstats.s: archstats.cpp.s
 
 # target to generate assembly for a file
 archstats.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/archstats.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/archstats.cpp.s
 .PHONY : archstats.cpp.s
 
 dbscan.o: dbscan.cpp.o
@@ -262,7 +262,7 @@ dbscan.o: dbscan.cpp.o
 
 # target to build an object file
 dbscan.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/dbscan.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/dbscan.cpp.o
 .PHONY : dbscan.cpp.o
 
 dbscan.i: dbscan.cpp.i
@@ -270,7 +270,7 @@ dbscan.i: dbscan.cpp.i
 
 # target to preprocess a source file
 dbscan.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/dbscan.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/dbscan.cpp.i
 .PHONY : dbscan.cpp.i
 
 dbscan.s: dbscan.cpp.s
@@ -278,7 +278,7 @@ dbscan.s: dbscan.cpp.s
 
 # target to generate assembly for a file
 dbscan.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/dbscan.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/dbscan.cpp.s
 .PHONY : dbscan.cpp.s
 
 loganalysis.o: loganalysis.cpp.o
@@ -286,7 +286,7 @@ loganalysis.o: loganalysis.cpp.o
 
 # target to build an object file
 loganalysis.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/loganalysis.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/loganalysis.cpp.o
 .PHONY : loganalysis.cpp.o
 
 loganalysis.i: loganalysis.cpp.i
@@ -294,7 +294,7 @@ loganalysis.i: loganalysis.cpp.i
 
 # target to preprocess a source file
 loganalysis.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/loganalysis.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/loganalysis.cpp.i
 .PHONY : loganalysis.cpp.i
 
 loganalysis.s: loganalysis.cpp.s
@@ -302,7 +302,7 @@ loganalysis.s: loganalysis.cpp.s
 
 # target to generate assembly for a file
 loganalysis.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/loganalysis.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/loganalysis.cpp.s
 .PHONY : loganalysis.cpp.s
 
 logcat.o: logcat.cpp.o
@@ -310,7 +310,7 @@ logcat.o: logcat.cpp.o
 
 # target to build an object file
 logcat.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logcat.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logcat.cpp.o
 .PHONY : logcat.cpp.o
 
 logcat.i: logcat.cpp.i
@@ -318,7 +318,7 @@ logcat.i: logcat.cpp.i
 
 # target to preprocess a source file
 logcat.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logcat.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logcat.cpp.i
 .PHONY : logcat.cpp.i
 
 logcat.s: logcat.cpp.s
@@ -326,7 +326,7 @@ logcat.s: logcat.cpp.s
 
 # target to generate assembly for a file
 logcat.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logcat.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logcat.cpp.s
 .PHONY : logcat.cpp.s
 
 logpagestats.o: logpagestats.cpp.o
@@ -334,7 +334,7 @@ logpagestats.o: logpagestats.cpp.o
 
 # target to build an object file
 logpagestats.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logpagestats.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logpagestats.cpp.o
 .PHONY : logpagestats.cpp.o
 
 logpagestats.i: logpagestats.cpp.i
@@ -342,7 +342,7 @@ logpagestats.i: logpagestats.cpp.i
 
 # target to preprocess a source file
 logpagestats.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logpagestats.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logpagestats.cpp.i
 .PHONY : logpagestats.cpp.i
 
 logpagestats.s: logpagestats.cpp.s
@@ -350,7 +350,7 @@ logpagestats.s: logpagestats.cpp.s
 
 # target to generate assembly for a file
 logpagestats.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logpagestats.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logpagestats.cpp.s
 .PHONY : logpagestats.cpp.s
 
 logrecinfo.o: logrecinfo.cpp.o
@@ -358,7 +358,7 @@ logrecinfo.o: logrecinfo.cpp.o
 
 # target to build an object file
 logrecinfo.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logrecinfo.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logrecinfo.cpp.o
 .PHONY : logrecinfo.cpp.o
 
 logrecinfo.i: logrecinfo.cpp.i
@@ -366,7 +366,7 @@ logrecinfo.i: logrecinfo.cpp.i
 
 # target to preprocess a source file
 logrecinfo.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logrecinfo.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logrecinfo.cpp.i
 .PHONY : logrecinfo.cpp.i
 
 logrecinfo.s: logrecinfo.cpp.s
@@ -374,7 +374,7 @@ logrecinfo.s: logrecinfo.cpp.s
 
 # target to generate assembly for a file
 logrecinfo.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logrecinfo.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/logrecinfo.cpp.s
 .PHONY : logrecinfo.cpp.s
 
 nodbgen.o: nodbgen.cpp.o
@@ -382,7 +382,7 @@ nodbgen.o: nodbgen.cpp.o
 
 # target to build an object file
 nodbgen.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/nodbgen.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/nodbgen.cpp.o
 .PHONY : nodbgen.cpp.o
 
 nodbgen.i: nodbgen.cpp.i
@@ -390,7 +390,7 @@ nodbgen.i: nodbgen.cpp.i
 
 # target to preprocess a source file
 nodbgen.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/nodbgen.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/nodbgen.cpp.i
 .PHONY : nodbgen.cpp.i
 
 nodbgen.s: nodbgen.cpp.s
@@ -398,7 +398,7 @@ nodbgen.s: nodbgen.cpp.s
 
 # target to generate assembly for a file
 nodbgen.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/nodbgen.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/nodbgen.cpp.s
 .PHONY : nodbgen.cpp.s
 
 propstats.o: propstats.cpp.o
@@ -406,7 +406,7 @@ propstats.o: propstats.cpp.o
 
 # target to build an object file
 propstats.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/propstats.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/propstats.cpp.o
 .PHONY : propstats.cpp.o
 
 propstats.i: propstats.cpp.i
@@ -414,7 +414,7 @@ propstats.i: propstats.cpp.i
 
 # target to preprocess a source file
 propstats.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/propstats.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/propstats.cpp.i
 .PHONY : propstats.cpp.i
 
 propstats.s: propstats.cpp.s
@@ -422,7 +422,7 @@ propstats.s: propstats.cpp.s
 
 # target to generate assembly for a file
 propstats.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/propstats.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/propstats.cpp.s
 .PHONY : propstats.cpp.s
 
 tracerestore.o: tracerestore.cpp.o
@@ -430,7 +430,7 @@ tracerestore.o: tracerestore.cpp.o
 
 # target to build an object file
 tracerestore.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/tracerestore.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/tracerestore.cpp.o
 .PHONY : tracerestore.cpp.o
 
 tracerestore.i: tracerestore.cpp.i
@@ -438,7 +438,7 @@ tracerestore.i: tracerestore.cpp.i
 
 # target to preprocess a source file
 tracerestore.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/tracerestore.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/tracerestore.cpp.i
 .PHONY : tracerestore.cpp.i
 
 tracerestore.s: tracerestore.cpp.s
@@ -446,7 +446,7 @@ tracerestore.s: tracerestore.cpp.s
 
 # target to generate assembly for a file
 tracerestore.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/tracerestore.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/tracerestore.cpp.s
 .PHONY : tracerestore.cpp.s
 
 truncatelog.o: truncatelog.cpp.o
@@ -454,7 +454,7 @@ truncatelog.o: truncatelog.cpp.o
 
 # target to build an object file
 truncatelog.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/truncatelog.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/truncatelog.cpp.o
 .PHONY : truncatelog.cpp.o
 
 truncatelog.i: truncatelog.cpp.i
@@ -462,7 +462,7 @@ truncatelog.i: truncatelog.cpp.i
 
 # target to preprocess a source file
 truncatelog.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/truncatelog.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/truncatelog.cpp.i
 .PHONY : truncatelog.cpp.i
 
 truncatelog.s: truncatelog.cpp.s
@@ -470,7 +470,7 @@ truncatelog.s: truncatelog.cpp.s
 
 # target to generate assembly for a file
 truncatelog.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/truncatelog.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/truncatelog.cpp.s
 .PHONY : truncatelog.cpp.s
 
 verifylog.o: verifylog.cpp.o
@@ -478,7 +478,7 @@ verifylog.o: verifylog.cpp.o
 
 # target to build an object file
 verifylog.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/verifylog.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/verifylog.cpp.o
 .PHONY : verifylog.cpp.o
 
 verifylog.i: verifylog.cpp.i
@@ -486,7 +486,7 @@ verifylog.i: verifylog.cpp.i
 
 # target to preprocess a source file
 verifylog.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/verifylog.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/verifylog.cpp.i
 .PHONY : verifylog.cpp.i
 
 verifylog.s: verifylog.cpp.s
@@ -494,7 +494,7 @@ verifylog.s: verifylog.cpp.s
 
 # target to generate assembly for a file
 verifylog.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/verifylog.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/verifylog.cpp.s
 .PHONY : verifylog.cpp.s
 
 xctlatency.o: xctlatency.cpp.o
@@ -502,7 +502,7 @@ xctlatency.o: xctlatency.cpp.o
 
 # target to build an object file
 xctlatency.cpp.o:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/xctlatency.cpp.o
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/xctlatency.cpp.o
 .PHONY : xctlatency.cpp.o
 
 xctlatency.i: xctlatency.cpp.i
@@ -510,7 +510,7 @@ xctlatency.i: xctlatency.cpp.i
 
 # target to preprocess a source file
 xctlatency.cpp.i:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/xctlatency.cpp.i
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/xctlatency.cpp.i
 .PHONY : xctlatency.cpp.i
 
 xctlatency.s: xctlatency.cpp.s
@@ -518,7 +518,7 @@ xctlatency.s: xctlatency.cpp.s
 
 # target to generate assembly for a file
 xctlatency.cpp.s:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/xctlatency.cpp.s
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(MAKE) $(MAKESILENT) -f src/cmd/loginspect/CMakeFiles/loginspect.dir/build.make src/cmd/loginspect/CMakeFiles/loginspect.dir/xctlatency.cpp.s
 .PHONY : xctlatency.cpp.s
 
 # Help Target
@@ -588,6 +588,6 @@ help:
 # No rule that depends on this can have commands that come from listfiles
 # because they might be regenerated.
 cmake_check_build_system:
-	cd /home/zhangqian/LIPAH-four-1940b05/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
+	cd /data/workspace/LIPAH-four-metrics/zero-build && $(CMAKE_COMMAND) -S$(CMAKE_SOURCE_DIR) -B$(CMAKE_BINARY_DIR) --check-build-system CMakeFiles/Makefile.cmake 0
 .PHONY : cmake_check_build_system
 

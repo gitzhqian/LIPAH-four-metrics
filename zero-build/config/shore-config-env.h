@@ -86,7 +86,7 @@
 /* #undef HAVE_GOOGLE_PROFILER_H */
 
 /* Defined if you have the <numa.h> header file. */
-/* #undef HAVE_NUMA_H */
+#define HAVE_NUMA_H
 
 /****************** std functions. *****************************/
 
