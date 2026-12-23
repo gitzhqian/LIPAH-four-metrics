@@ -602,6 +602,10 @@ where
         );
     }
     with_affinity(thread_id, || {
+        if let Ok(seed)=std::env::var("TPCC_WORKER_SEED"){
+            let seed=seed.parse::<u64>().expect("TPCC_WORKER_SEED must be u64");
+            crate::random::set_worker_seed(seed.wrapping_add(thread_id as u64) ^ if is_warmup {1<<63} else {0});
+        }
         let current_cpu = get_current_cpu();
         println!("Thread {} pinned to CPU {}", thread_id, current_cpu);
 

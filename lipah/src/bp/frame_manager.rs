@@ -314,6 +314,11 @@ impl<E: EvictionPolicy> FrameManager<E> {
         self.free_list.push(idx).ok();
     }
 
+    #[cfg(feature = "lean_backend")]
+    pub(super) fn pop_lean_free_hint(&self) -> Option<u32> {
+        self.free_list.pop().ok()
+    }
+
     /// Pop from the free-list hint, latch, validate the frame is actually
     /// empty. Skips latch failures and stale entries silently.
     pub fn choose_victim(&self) -> Option<FrameWriteGuard<E>> {
@@ -346,7 +351,7 @@ impl<E: EvictionPolicy> FrameManager<E> {
     }
 
     #[inline]
-    fn fetch_add_clock_hand(&self, increment: usize) -> usize {
+    pub(super) fn fetch_add_clock_hand(&self, increment: usize) -> usize {
         self.clock_hand
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
                 Some((cur + increment) % self.num_frames)

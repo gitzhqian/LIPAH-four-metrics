@@ -1,3 +1,4 @@
+include!("lean_support/tpcc.rs");
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, BufWriter, Write},
@@ -74,8 +75,12 @@ fn main() -> io::Result<()> {
     } else {
         panic!("build TPC-C with an experiment buffer-pool backend")
     };
+    let lean_requested=matches!(std::env::var("LIPAH_BACKEND").as_deref(),Ok("lean-swip"|"lean-pid"));
+    #[cfg(feature="lean_backend")]
+    let backend=fbtree::bp::lean::Mode::env().map_or(backend,|m|m.name());
+    if lean_requested && !cfg!(feature="lean_backend"){return Err(io::Error::other("rebuild with lean_backend"))}
     let cc = "lipah_unified_nowait_2pl_v1";
-    assert_eq!(PAGE_SIZE, 4096);
+    if !lean_requested { assert_eq!(PAGE_SIZE, 4096); }
     if zero {
         #[cfg(not(feature = "zero_backend"))]
         panic!("LIPAH_BACKEND=zero requires zero_backend");
@@ -98,7 +103,7 @@ fn main() -> io::Result<()> {
 
     assert!(args.num_threads > 0, "--num-threads must be positive");
     let db = args.db_dir.as_deref().expect("specify --db-dir");
-    let image_format = if zero { "zero-unified-v1" } else { "native" };
+    let image_format = if lean_requested { "lean-btree-v1" } else if zero { "zero-unified-v1" } else { "native" };
     let manifest = format!(
         "tpcc-profile-v2 {image_format} baseline {} {PAGE_SIZE}\n",
         args.num_warehouses,
@@ -110,12 +115,16 @@ fn main() -> io::Result<()> {
         assert_eq!(fs::read_to_string(db.join(MANIFEST))?, manifest, "incompatible TPC-C dataset");
     }
 
+    let seed_label=std::env::var("TPCC_WORKER_SEED").unwrap_or_else(|_|"os".to_owned());
     println!(
         "tpcc_config backend={backend} cc={cc} page_size_bytes={PAGE_SIZE} key_bytes=table-specific \
          value_bytes=table-specific warehouses={} buffer_mib={} threads={} duration_s={} \
-         seed=os schema=baseline warehouse_selection=random-per-attempt wal=0 write_policy=deferred",
+         seed={seed_label} schema=baseline warehouse_selection=random-per-attempt wal=0 write_policy=deferred",
         args.num_warehouses, args.buffer_mib, args.num_threads, args.exec_time
     );
+
+    #[cfg(feature="lean_backend")]
+    if let Some(mode)=fbtree::bp::lean::Mode::env(){return run_lean(&args,db,&manifest,mode)}
 
     #[cfg(feature = "zero_backend")]
     if zero {
@@ -156,7 +165,7 @@ fn main() -> io::Result<()> {
     let storage = fbtree::txn_storage::unified::Unified::new(storage);
     let tables = tpcc_load_schema(&storage);
     let frame_space = if cfg!(feature = "vmcache") { "vmcache_virtual_slots" } else { "buffer_frames" };
-    run_measurement(&args, &storage, &tables, || {
+    run_measurement(&args, &storage, &tables, |config| {
         bp.prepare_cold_start().expect("clear the TPC-C buffer pool");
         #[cfg(feature = "vmcache")]
         let slots = fbtree::bp::VMCachePool::<false, 64>::PAGE_ENTRIES;
@@ -218,7 +227,7 @@ fn run_zero(args: &Args, db: &Path, manifest: &str) -> io::Result<()> {
     let storage = fbtree::txn_storage::unified::Unified::new(storage);
     let tables = tpcc_load_schema(&storage);
     let physical = storage.physical();
-    run_measurement(args, &storage, &tables, || {
+    run_measurement(args, &storage, &tables, |config| {
 
         let (usable, _) = physical.start_cold_frame_use_with_budget();
         let frames = usize::try_from(usable).expect("frame count");
@@ -288,7 +297,7 @@ fn run_measurement(
     args: &Args,
     storage: &impl TxnStorageTrait,
     tables: &TPCCTableInfo,
-    before_measurement: impl FnOnce() -> io::Result<()>,
+    before_measurement: impl FnOnce(&TPCCConfig) -> io::Result<()>,
 ) -> io::Result<()> {
     let main_cpu = get_total_cpus() - 1;
     if args.num_threads > main_cpu {
@@ -308,7 +317,7 @@ fn run_measurement(
     };
     let result = with_affinity(main_cpu, || {
         println!("Main thread pinned to CPU {}", get_current_cpu());
-        before_measurement()?;
+        before_measurement(&config)?;
         pt::start();
         let result = run_tpcc_profiled(&config, storage, tables);
         pt::stop();

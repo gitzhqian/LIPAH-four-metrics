@@ -34,6 +34,10 @@ impl RngCore for SmallThreadRng {
     }
 }
 
+pub fn set_worker_seed(seed:u64){
+    THREAD_RNG_KEY.with(|rng|*rng.borrow_mut()=SmallRng::seed_from_u64(seed));
+}
+
 pub fn small_thread_rng() -> SmallThreadRng {
     SmallThreadRng
 }

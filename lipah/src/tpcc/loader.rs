@@ -605,8 +605,8 @@ pub fn tpcc_gen_all_tables(
     // All parallel loaders have joined. A single verification transaction
     // retaining millions of key-range locks can exhaust Zero's lock pool.
     // Keep both index walks and primary lookups, but bound the read batches.
-    #[cfg(feature = "zero_backend")]
-    if std::env::var("LIPAH_BACKEND").as_deref() == Ok("zero") {
+    #[cfg(any(feature="zero_backend",feature="lean_backend"))]
+    if matches!(std::env::var("LIPAH_BACKEND").as_deref(),Ok("zero"|"lean-swip"|"lean-pid")) {
         for (name, table) in [("customer", TPCCTable::CustomerSecondary),
                               ("order", TPCCTable::OrderSecondary)] {
             let mut lower = Vec::new();

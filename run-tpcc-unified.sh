@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mode=${1:-all}
+case "$mode" in lean-*) exec bash "$(dirname -- "$0")/run-lean-tpcc.sh" "${mode#lean-}";; esac
+if [[ $mode != --prepare-lean-source ]]; then
 case "$mode" in all|g1|g2|g2-4k|g2-16k|g2-4k-zero) ;; *) echo '用法 bash run-tpcc-unified.sh [all|g1|g2|g2-4k|g2-16k|g2-4k-zero]' >&2; exit 2;; esac
 repo=$(realpath -- "${COST73_REPO:-$PWD}")
 g1_seconds=${TPCC_G1_DURATION_S:-60}
@@ -40,14 +42,20 @@ export LIPAH_VM_TOUCH=1 LIPAH_VM_PMU=off
 if [[ -n ${ZERO_BOOST_LIB_DIR:-} ]]; then export LD_LIBRARY_PATH="$ZERO_BOOST_LIB_DIR:${LD_LIBRARY_PATH:-}"; fi
 printf 'g1_duration_s=%s\ng2_duration_s=%s\ng1_warmup_s=%s\ninterval_s=%s\nload_mib=%s\ng1_repeats=%s\ng2_repeats=%s\n' "$g1_seconds" "$g2_seconds" "$warmup" "$step" "$load_mib" "$g1_repeats" "$g2_repeats" >"$out/config.txt"
 
+fi
+
 prepare() {
   local kib=$1 bytes=$(( $1 * 1024 ))
   local group=$2 bits=27
+  if [[ $mode == --prepare-lean-source ]]; then
+    tree=$3
+  else
   [[ $group == g1 ]] || bits=$vmcache_slot_bits
   tree="$out/source-$group-${kib}k"
   mkdir -p -- "$tree"
   rsync -a --exclude='.git' --exclude='target' --exclude='zero-build' --exclude='__pycache__' \
     --exclude='*.dataset' --exclude='*.log' "$repo/lipah" "$repo/zero" "$repo/build-cost7.sh" "$repo/collect-four.py" "$tree/"
+  fi
   python3 - "$tree" "$kib" "$bytes" "$bits" <<'PY'
 import re, sys
 from pathlib import Path
@@ -241,9 +249,6 @@ patch('lipah/src/bin/tpcc_page_profile.rs',[
     ('warehouse_selection=random-per-attempt wal=0','warehouse_selection={selection} warmup_s={} wal=0'),
     ('args.num_threads, args.exec_time\n','args.num_threads, args.exec_time, args.warmup_secs\n'),
     ('fixed_warehouse_per_thread: false,\n        warmup_time: 0,','fixed_warehouse_per_thread: args.fixed_warehouse_per_thread,\n        warmup_time: args.warmup_secs,'),
-    ('before_measurement: impl FnOnce() -> io::Result<()>','before_measurement: impl FnOnce(&TPCCConfig) -> io::Result<()>'),
-    ('before_measurement()?;','before_measurement(&config)?;'),
-    ('&tables, || {','&tables, |config| {'),
     ('        #[cfg(feature = "vmcache")]\n        let slots', '''        let catalog = if args.warmup_secs > 0 {
             let _ = run_tpcc(true, config, &storage, &tables);
             storage.verify_finished();
@@ -282,8 +287,14 @@ patch('lipah/src/bin/tpcc_page_profile.rs',[
     }
     let throughput = commits as f64 / elapsed;''')])
 PY
+  [[ $mode != --prepare-lean-source ]] || return 0
   (cd -- "$tree"; bash build-cost7.sh; sha256sum --quiet -c verified-binaries.sha256)
 }
+if [[ $mode == --prepare-lean-source ]]; then
+  [[ $# == 3 && -d $2/lipah && ($3 == 4 || $3 == 16) ]] || exit 2
+  prepare "$3" g1 "$2"
+  exit
+fi
 run_group() {
   local group=$1 kib=$2 threads monitor
   shift 2

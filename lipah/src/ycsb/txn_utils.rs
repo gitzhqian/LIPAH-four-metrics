@@ -649,6 +649,17 @@ where
     let mut attempts = 0;
     loop {
         let status = request.run(config, txn_storage, tbl_info, stat, out);
+        #[cfg(feature = "pt_page_access")]
+        {
+            use crate::page_access_profile::monitor::{self, Outcome};
+            if monitor::configured() {
+                monitor::record(match &status {
+                    YCSBStatus::Success => Outcome::Commit,
+                    YCSBStatus::SystemAbort => Outcome::SystemAbort,
+                    YCSBStatus::Bug(_) => Outcome::Bug,
+                });
+            }
+        }
         match status {
             YCSBStatus::Success => {
                 log_info!("Success");

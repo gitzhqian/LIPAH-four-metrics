@@ -1,3 +1,5 @@
+#[cfg(feature = "lean_backend")]
+pub mod lean;
 #[cfg(feature = "bp_array")]
 mod array_page_map;
 mod buffer_pool;

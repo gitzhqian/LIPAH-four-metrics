@@ -56,6 +56,18 @@ pub(super) fn directory_get<'a, K: Eq + std::hash::Hash, V>(
     map: &'a DashMap<K, V>,
     key: &K,
 ) -> Option<dashmap::mapref::one::Ref<'a, K, V>> {
+    #[cfg(feature = "lean_backend")]
+    if pt::measuring() {
+        use dashmap::try_result::TryResult;
+        return match map.try_get(key) {
+            TryResult::Present(entry) => Some(entry),
+            TryResult::Absent => None,
+            TryResult::Locked => {
+                let _wait = pt::wait(pt::Wait::Lock);
+                map.get(key)
+            }
+        };
+    }
     map.get(key)
 }
 
@@ -63,6 +75,13 @@ pub(super) fn directory_entry<'a, K: Eq + std::hash::Hash + Copy, V>(
     map: &'a DashMap<K, V>,
     key: K,
 ) -> dashmap::mapref::entry::Entry<'a, K, V> {
+    #[cfg(feature = "lean_backend")]
+    if pt::measuring() {
+        return map.try_entry(key).unwrap_or_else(|| {
+            let _wait = pt::wait(pt::Wait::Lock);
+            map.entry(key)
+        });
+    }
     map.entry(key)
 }
 
@@ -110,17 +129,17 @@ impl LipahCoverage {
 }
 
 #[cfg(not(feature = "bp_array"))]
-struct PageToFrame {
+pub(super) struct PageToFrame {
     containers: DashMap<ContainerKey, Arc<DashMap<PageId, u32>>>,
 }
 
 #[cfg(not(feature = "bp_array"))]
 impl PageToFrame {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { containers: DashMap::new() }
     }
 
-    fn get(&self, key: PageKey) -> Option<u32> {
+    pub(super) fn get(&self, key: PageKey) -> Option<u32> {
         let _cost_translation = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Translation);
         if EXCLUSIVE_PAGE_TABLE {
             let pages = match exclusive_entry(&self.containers, key.c_key) {
@@ -157,16 +176,20 @@ impl PageToFrame {
         result
     }
 
-    fn publish(&self, key: PageKey, frame: u32) {
+    pub(super) fn publish(&self, key: PageKey, frame: u32) {
         let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
-        let pages = self.containers.entry(key.c_key).or_default().clone();
-        pages.insert(key.page_id, frame);
+        let pages = directory_entry(&self.containers, key.c_key).or_default().clone();
+        directory_entry(&pages, key.page_id).insert(frame);
     }
 
-    fn remove_if(&self, key: PageKey, frame: u32) -> bool {
+    pub(super) fn remove_if(&self, key: PageKey, frame: u32) -> bool {
         let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
-        self.containers.get(&key.c_key).is_some_and(|pages| {
-            pages.remove_if(&key.page_id, |_, value| *value == frame).is_some()
+        use dashmap::mapref::entry::Entry;
+        directory_get(&self.containers, &key.c_key).is_some_and(|pages| {
+            match directory_entry(&pages, key.page_id) {
+                Entry::Occupied(e) if *e.get() == frame => { e.remove(); true }
+                _ => false,
+            }
         })
     }
 
@@ -178,6 +201,13 @@ impl PageToFrame {
             s.map += std::mem::size_of_val(pages) + 2*std::mem::size_of::<usize>() + pt::dash_bytes(pages);
         }
     }
+    #[cfg(feature = "lean_backend")]
+    pub(super) fn slot_bytes(&self) -> usize {
+        let mut space = pt::Space::default();
+        self.space_counts(&mut space);
+        space.map
+    }
+
     fn entries(&self, container: Option<ContainerKey>) -> Vec<(PageKey, u32)> {
         let mut entries = Vec::new();
         for entry in &self.containers {

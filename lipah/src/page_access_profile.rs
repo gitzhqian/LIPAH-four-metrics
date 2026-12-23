@@ -133,7 +133,12 @@ mod enabled {
     const PATHS: &str =
         "path_direct_no_wait,path_direct_wait,path_chasing_no_wait,path_chasing_wait";
     const RES:&str="residency_never_resident_pids,residency_continuous_pids,residency_single_cycle_pids,residency_multiple_episodes_pids";
-    const N: usize = 20; // 7 costs, 4 paths, unknown, commits, system, user, bug, 4 hint events
+    // Counters 16..20 are reserved for the original hint instrumentation.
+    const LEAN_START: usize = 20;
+    #[cfg(feature = "lean_backend")]
+    const N: usize = LEAN_START + 9;
+    #[cfg(not(feature = "lean_backend"))]
+    const N: usize = LEAN_START;
     #[derive(Default, Clone, Copy)]
     struct State {
         live: u64,
@@ -302,6 +307,8 @@ mod enabled {
      static STACK:RefCell<Vec<Fix>>=const{RefCell::new(Vec::new())};
      static PHASE:Cell<Option<(Phase,u64)>>=const{Cell::new(None)};
     }
+    #[cfg(feature="lean_backend")]
+    pub fn lean_event(id:usize){if measuring(){inc(LEAN_START + id, 1)}}
     fn inc(i: usize, v: u64) {
         let r = RUN.get().unwrap();
         LOCAL.with(|c| {
@@ -333,7 +340,11 @@ mod enabled {
         {
             return Err(io::Error::other("bad frames or window size"));
         }
-        let catalog = Catalog::read(catalog)?;
+        #[cfg(feature="lean_backend")]
+        let txn_only=backend.starts_with("lean-") && std::env::var("LEAN_PROFILE").as_deref()==Ok("txn");
+        #[cfg(not(feature="lean_backend"))]
+        let txn_only=false;
+        let catalog=if txn_only{Catalog::default()}else{Catalog::read(catalog)?};
         let mut data = LifeData::default();
         data.state.pages[0] = catalog.len;
         fs::create_dir(dir)?;
@@ -364,12 +375,16 @@ mod enabled {
     pub fn start() {
         #[cfg(feature="zero_backend")]
         if let Some(r)=RUN.get().filter(|r| !r.continuous) { start_zero(r); }
-        ACTIVE.store(configured(), Relaxed)
+        #[cfg(feature="lean_backend")]
+        if RUN.get().is_some_and(|r|!r.continuous){crate::bp::lean::space::start(Instant::now())}
+        ACTIVE.store(RUN.get().is_some_and(|r|r.catalog.len>0), Relaxed)
     }
     pub fn stop() {
         #[cfg(feature="zero_backend")]
         if RUN.get().is_some_and(|r|r.backend.starts_with("zero-")) { unsafe { zero7_stop() }; }
-        ACTIVE.store(false, Relaxed)
+        ACTIVE.store(false, Relaxed);
+        #[cfg(feature="lean_backend")]
+        crate::bp::lean::space::stop()
     }
     pub fn measuring() -> bool { ACTIVE.load(Relaxed) }
     pub fn worker_timing_enabled() -> bool {
@@ -451,8 +466,8 @@ mod enabled {
         #[cfg(feature="zero_backend")]
         if RUN.get().unwrap().backend.starts_with("zero-") {return PhaseScope(None);}
         let p=match p {
-            Phase::Reference | Phase::Validate if cfg!(any(feature="vmcache",feature="bp_array"))
-                || (cfg!(feature="no_bp_hint") && !cfg!(feature="bp_predicache")) => Phase::Other,
+            Phase::Reference | Phase::Validate if !(cfg!(feature="lean_backend") && RUN.get().unwrap().backend.starts_with("lean-")) && (cfg!(any(feature="vmcache",feature="bp_array"))
+                || (cfg!(feature="no_bp_hint") && !cfg!(feature="bp_predicache"))) => Phase::Other,
             _=>p,
         };
         let p = if p == Phase::Other { Phase::Wait } else { p };
@@ -617,6 +632,8 @@ mod enabled {
             let r=RUN.get().unwrap();
             r.clock.set(Instant::now()).unwrap();
             start_space(r);
+            #[cfg(feature="lean_backend")]
+            crate::bp::lean::space::start(*r.clock.get().unwrap());
             #[cfg(feature="zero_backend")]
             start_zero(r);
         }
@@ -624,6 +641,18 @@ mod enabled {
             let r = RUN.get()?;
             let d = r.clock.get()?.elapsed();
             (d.as_secs() < r.seconds).then_some(d.as_nanos() as u64)
+        }
+        pub fn verify_ycsb_attempts(commits: u64, aborts: u64) {
+            let Some(r) = RUN.get().filter(|r| r.continuous) else { return };
+            let mut counts = [0u64; 4];
+            for worker in r.workers.lock().unwrap().iter() {
+                for window in worker.iter() {
+                    for (count, cell) in counts.iter_mut().zip(&window[12..16]) {
+                        *count += cell.load(Relaxed);
+                    }
+                }
+            }
+            assert_eq!(counts, [commits, aborts, 0, 0], "YCSB windows plus drain disagree with worker totals");
         }
         pub enum Outcome {
             Commit,
@@ -675,6 +704,35 @@ mod enabled {
     }
     fn csv(v: &[u64]) -> String {
         v.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
+    }
+    #[cfg(feature="lean_backend")]
+    pub fn verify_lean_live(residents:impl Iterator<Item=PageId>)->io::Result<()>{
+        let r=RUN.get().unwrap();
+        let a=r.life.lock().unwrap();
+        let mut physical=HashSet::new();
+        for p in residents{
+            if !physical.insert(p) || !a.pages.get(&key(p)).is_some_and(|v|v[off(p)]&4!=0){
+                return Err(io::Error::other(format!("resident descriptor / lifecycle mismatch {p:?}")))
+            }
+        }
+        let tracked=a.pages.values().map(|v|v.iter().filter(|x|**x&4!=0).count()).sum::<usize>();
+        if tracked!=physical.len(){return Err(io::Error::other("lifecycle contains an extra resident PID"))}
+        fs::write(r.dir.join("lean-end-residency.csv"),format!("descriptor_live,tracker_live\n{},{tracked}\n",physical.len()))
+    }
+    #[cfg(feature="lean_backend")]
+    pub fn write_lean_txn_only()->io::Result<()>{
+        let r=RUN.get().unwrap();let dir=r.dir.join("summary");fs::create_dir(&dir)?;
+        fs::write(dir.join("profile-mode"),"txn-only\n")?;
+        if r.continuous{
+            let mut out=File::create(dir.join("transactions.csv"))?;
+            writeln!(out,"backend,scope,window_id,commits,sys_aborts,user_aborts,bugs")?;
+            let workers=r.workers.lock().unwrap();
+            for i in 0..=r.n{
+                let mut sums=[0;4];
+                for w in workers.iter(){for (sum,cell) in sums.iter_mut().zip(&w[i][12..16]){*sum+=cell.load(Relaxed)}}
+                writeln!(out,"{},{},{},{}",r.backend,if i==r.n{"drain"}else{"interval"},i+1,csv(&sums))?;
+            }
+        }Ok(())
     }
     pub fn write_results(_: bool, _: bool) -> io::Result<()> {
         let space_csv = finish_space()?;
@@ -789,6 +847,18 @@ mod enabled {
                 }
                 if end != 0 {
                     emit("drain", r.n + 1, String::new(), a.state, &rows[r.n])?
+                }
+            }
+        }
+        #[cfg(feature="lean_backend")]
+        if r.backend.starts_with("lean-") {
+            crate::bp::lean::space::export(&dir,r.backend,r.seconds,r.step,r.continuous,&rows.iter().map(|row|row[7..11].iter().sum()).collect::<Vec<_>>())?;
+            let mut out=File::create(dir.join("lean_events.csv"))?;
+            writeln!(out,"backend,scope,window_id,hot_or_reheated_direct,cool,reheat,evict,inflight_join,page_write,page_read,structural_or_reservation_retries,optimistic_read_fallbacks")?;
+            writeln!(out,"{},total,0,{}",r.backend,csv(&sum[LEAN_START..N]))?;
+            if r.continuous {
+                for (i,row) in rows.iter().enumerate(){
+                    writeln!(out,"{},{},{},{}",r.backend,if i==r.n{"drain"}else{"interval"},i+1,csv(&row[LEAN_START..N]))?;
                 }
             }
         }

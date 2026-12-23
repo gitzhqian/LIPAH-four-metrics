@@ -1,3 +1,4 @@
+include!("lean_support/ycsb.rs");
 use std::{
     fs::{self, Metadata, OpenOptions},
     io::Write,
@@ -85,6 +86,7 @@ pub fn main() {
         page_access_catalog,
     } = YcsbArgs::parse();
     let zero = matches!(std::env::var("LIPAH_BACKEND").as_deref(), Ok("zero"));
+    assert!(cfg!(feature="lean_backend") || !matches!(std::env::var("LIPAH_BACKEND").as_deref(),Ok("lean-swip"|"lean-pid")),"rebuild with lean_backend");
     let page_size = if zero {
         #[cfg(not(feature = "zero_backend"))]
         {
@@ -148,6 +150,17 @@ pub fn main() {
         }
     }
     println!("config: {:?}", config);
+
+    #[cfg(feature="lean_backend")]
+    if let Some(mode)=fbtree::bp::lean::Mode::env(){
+        let temporary = if phase == Phase::LoadAndRun && db_dir.is_none() {
+            Some(tempfile::tempdir().expect("create temporary Lean YCSB database"))
+        } else { None };
+        let path = db_dir.as_deref().or_else(|| temporary.as_ref().map(|d| d.path()))
+            .expect("set --db-dir for --phase load or run");
+        return run_lean_ycsb(&config, mode, phase, cold_start, path,
+            page_access_catalog.as_deref(), page_access_dir.as_deref());
+    }
 
     #[cfg(feature = "zero_backend")]
     if zero {
@@ -376,6 +389,8 @@ fn log_profile_config(page_size: usize, zero: bool) {
     } else {
         "hash-lru"
     };
+    #[cfg(feature="lean_backend")]
+    let translation=fbtree::bp::lean::Mode::env().map_or(translation,|m|m.name());
     let zero_swizzle = if zero {
         #[cfg(feature = "zero_backend")]
         {
@@ -405,7 +420,11 @@ const DATASET_MANIFEST: &str = "lipah-ycsb.dataset";
 const DATASET_SCHEMA: &str = "primary-only";
 
 fn dataset_manifest(config: &YCSBConfig) -> String {
-    format!("{} {} {} {PAGE_SIZE} {DATASET_SCHEMA}\n", config.num_keys, config.key_size, config.value_size)
+    #[cfg(feature="lean_backend")]
+    let suffix=if fbtree::bp::lean::Mode::env().is_some(){" lean-btree-v1"}else{""};
+    #[cfg(not(feature="lean_backend"))]
+    let suffix="";
+    format!("{} {} {} {PAGE_SIZE} {DATASET_SCHEMA}{suffix}\n", config.num_keys, config.key_size, config.value_size)
 }
 
 fn finish_dataset(path: &Path, config: &YCSBConfig, files: impl IntoIterator<Item = Metadata>) {
@@ -597,6 +616,8 @@ fn run_benchmark(
     let agg_stat = final_stat.aggregate_perf();
     let requests = histogram.len();
     assert_eq!(requests, agg_stat.num_commits as u64, "one latency sample per commit");
+    #[cfg(feature = "pt_page_access")]
+    pt::monitor::verify_ycsb_attempts(requests, agg_stat.num_sys_aborts as u64);
     let elapsed_s = elapsed.as_secs_f64();
     let throughput = requests as f64 / elapsed_s;
     let avg_us = total_ns as f64 / requests.max(1) as f64 / 1_000.0;

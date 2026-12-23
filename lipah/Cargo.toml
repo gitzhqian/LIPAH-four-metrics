@@ -5,6 +5,7 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [features]
+lean_backend = ["bp_clock", "pt_page_access", "pt_profile_expand", "no_tree_hint", "no_bp_hint", "dashmap/raw-api"]
 zero_backend = []
 default = ["preadpwrite_sync"]
 log_trace = []
@@ -126,4 +127,4 @@ harness = false
 [[bin]]
 name = "tpcc_page_profile"
 path = "src/bin/tpcc_page_profile.rs"
-required-features = ["4k_page", "pt_page_access", "pt_profile_expand"]
+required-features = ["pt_page_access", "pt_profile_expand"]
