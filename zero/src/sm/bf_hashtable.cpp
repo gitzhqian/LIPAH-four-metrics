@@ -79,7 +79,7 @@ public:
     uint32_t _used_count;
 
     bool find (PageID key, T& value);
-    bool append_if_not_exists (PageID key, T value);
+    bool append_if_not_exists (PageID key, T value, std::atomic<uint64_t>& extra);
     bool update (PageID key, T value);
     bool remove (PageID key);
 private:
@@ -143,7 +143,7 @@ bool bf_hashbucket<T>::update (PageID key, T value) {
 }
 
 template<class T>
-bool bf_hashbucket<T>::append_if_not_exists (PageID key, T value) {
+bool bf_hashbucket<T>::append_if_not_exists (PageID key, T value, std::atomic<uint64_t>& extra) {
     spinlock_write_critical_section cs(&_lock);
 
     for (uint32_t i = 0; i < _used_count && i < HASHBUCKET_INITIAL_CHUNK_SIZE; ++i) {
@@ -161,6 +161,7 @@ bool bf_hashbucket<T>::append_if_not_exists (PageID key, T value) {
     if (_chunk.next_chunk == NULL) {
         _chunk.next_chunk = new bf_hashbucket_chunk_linked<T>
             (HASHBUCKET_INITIAL_CHUNK_SIZE * HASHBUCKET_INITIAL_EXPANSION);
+            extra.fetch_add(sizeof(*_chunk.next_chunk) + uint64_t(_chunk.next_chunk->size)*(sizeof(T)+sizeof(PageID)),std::memory_order_relaxed);
     }
 
     uint32_t cur_count = HASHBUCKET_INITIAL_CHUNK_SIZE;
@@ -182,6 +183,7 @@ bool bf_hashbucket<T>::append_if_not_exists (PageID key, T value) {
         if (cur_chunk->next_chunk == NULL) {
             cur_chunk->next_chunk = new bf_hashbucket_chunk_linked<T>
                 (cur_chunk->size * HASHBUCKET_SUBSEQUENT_EXPANSION);
+            extra.fetch_add(sizeof(*cur_chunk->next_chunk) + uint64_t(cur_chunk->next_chunk->size)*(sizeof(T)+sizeof(PageID)),std::memory_order_relaxed);
         }
     }
     // shouldn't reach here
@@ -245,6 +247,10 @@ bf_hashtable<T>::bf_hashtable(uint32_t size) : _size(size) {
 }
 
 template<class T>
+uint64_t bf_hashtable<T>::space_bytes() const {
+    return sizeof(*this) + uint64_t(_size)*sizeof(bf_hashbucket<T>) + _extra_space.load(std::memory_order_relaxed);
+}
+template<class T>
 bf_hashtable<T>::~bf_hashtable() {
     if (_table != NULL) {
         for (uint32_t i = 0; i < _size; ++i) {
@@ -263,7 +269,7 @@ bool bf_hashtable<T>::update(PageID key, T value) {
 template<class T>
 bool bf_hashtable<T>::insert_if_not_exists(PageID key, T value) {
     uint32_t hash = bf_hash(key);
-    return _table[hash % _size].append_if_not_exists(key, value);
+    return _table[hash % _size].append_if_not_exists(key, value, _extra_space);
 }
 
 template<class T>

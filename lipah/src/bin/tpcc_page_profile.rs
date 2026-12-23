@@ -163,6 +163,11 @@ fn main() -> io::Result<()> {
         #[cfg(not(feature = "vmcache"))]
         let slots = frames;
         pt::configure(args.profile(),backend,frame_space,args.catalog(),args.exec_time,slots,args.monitor_interval_s)?;
+        #[cfg(any(feature="bp_clock",feature="bp_predicache",feature="vmcache"))]
+        if args.monitor_interval_s.is_some() {
+            let pool = Arc::clone(&bp);
+            pt::register_space(frames, move || pool.space_stats());
+        }
         bp.snapshot_page_access_residency(pt::Life::Start);
         Ok(())
     })?;
@@ -219,6 +224,14 @@ fn run_zero(args: &Args, db: &Path, manifest: &str) -> io::Result<()> {
         let frames = usize::try_from(usable).expect("frame count");
         assert_eq!(frames + 1, args.buffer_mib as usize * MIB / PAGE_SIZE);
         pt::configure(args.profile(),"zero-on","buffer_frames",args.catalog(),args.exec_time,frames,args.monitor_interval_s)?;
+        if args.monitor_interval_s.is_some() {
+            unsafe extern "C" { fn tpcc_zero_space(dst: *mut u64); }
+            pt::register_space(frames, || {
+                let mut v = [0u64;3];
+                unsafe { tpcc_zero_space(v.as_mut_ptr()) };
+                pt::Space { map:v[0] as usize,desc:v[1] as usize,aux:v[2] as usize,..Default::default() }
+            });
+        }
         physical.start_page_access_profile();
         physical.snapshot_page_access_residency(true);
         Ok(())

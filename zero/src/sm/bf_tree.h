@@ -86,6 +86,7 @@ public:
     void shutdown();
 
     /** returns the total number of blocks in this bufferpool. */
+    void tpcc_space_bytes(uint64_t* dst) const;
     inline bf_idx get_block_cnt() const {return _block_cnt;}
 
     /** returns the control block corresponding to the given memory frame index */

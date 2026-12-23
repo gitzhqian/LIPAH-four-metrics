@@ -100,6 +100,13 @@ bool zero_native_pid_profile_start(ZeroPidProfileCallback callback) noexcept
     return pt::active_callback.compare_exchange_strong(expected, callback);
 }
 
+void bf_tree_m::tpcc_space_bytes(uint64_t* dst) const {
+    dst[0]=_hashtable->space_bytes();
+    dst[1]=(uint64_t(_block_cnt)+1)*(sizeof(bf_tree_cb_t)+sizeof(latch_t));
+    dst[2]=uint64_t(_block_cnt)*sizeof(bf_idx);
+}
+extern "C" void tpcc_zero_space(uint64_t* dst) { smlevel_0::bf->tpcc_space_bytes(dst); }
+
 bool zero_native_pid_profile_snapshot(uint32_t kind)
 {
     auto* pool = smlevel_0::bf;

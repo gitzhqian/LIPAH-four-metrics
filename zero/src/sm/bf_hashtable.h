@@ -45,10 +45,12 @@ typedef pair<bf_idx, bf_idx> bf_idx_pair;
  * when the client subsequently tries to pin the page. If that happens, the client
  * must retry from looking up this hashtable.
  */
+#include <atomic>
 template<class T>
 class bf_hashtable {
 public:
     bf_hashtable(uint32_t size);
+    uint64_t space_bytes() const;
     ~bf_hashtable();
 
     /**
@@ -84,6 +86,7 @@ public:
     bool        remove(PageID key);
 
 private:
+    std::atomic<uint64_t> _extra_space{0};
     uint32_t            _size;
     bf_hashbucket<T>*      _table;
 };

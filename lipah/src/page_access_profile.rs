@@ -37,6 +37,9 @@ pub enum Jump {
 }
 
 #[derive(Clone, Copy)]
+pub enum HintEvent { FrameHit, TableFallback, SlotHit, SlotMiss }
+
+#[derive(Clone, Copy)]
 pub enum Wait {
     Lock,
     ReadIo,
@@ -72,6 +75,8 @@ mod disabled {
     pub fn begin_fix() -> FixScope {
         FixScope
     }
+    #[inline(always)]
+    pub fn hint_event(_: HintEvent) {}
     #[inline(always)]
     pub fn jump(_: Jump) {}
     #[inline(always)]
@@ -128,9 +133,10 @@ mod enabled {
     const PATHS: &str =
         "path_direct_no_wait,path_direct_wait,path_chasing_no_wait,path_chasing_wait";
     const RES:&str="residency_never_resident_pids,residency_continuous_pids,residency_single_cycle_pids,residency_multiple_episodes_pids";
-    const N: usize = 16; // 7 costs, 4 paths, unknown, commits, system, user, bug
+    const N: usize = 20; // 7 costs, 4 paths, unknown, commits, system, user, bug, 4 hint events
     #[derive(Default, Clone, Copy)]
     struct State {
+        live: u64,
         frames: [u64; 2],
         pages: [u64; 4],
     }
@@ -164,10 +170,12 @@ mod enabled {
             let live = *p & 4 != 0;
             let dest = match k {
                 Life::Start | Life::Load | Life::Create if !live => {
+                    self.state.live += 1;
                     *p = 4 | if old == 0 { 1 } else { 3 };
                     Some(f)
                 }
                 Life::Evict | Life::Remove if live => {
+                    self.state.live -= 1;
                     *p = if old == 1 { 2 } else { 3 };
                     None
                 }
@@ -511,6 +519,11 @@ mod enabled {
             f.route.get_or_insert(false);
         })
     }
+    pub fn hint_event(event: HintEvent) {
+        if ACTIVE.load(Relaxed) {
+            inc(16 + event as usize, 1);
+        }
+    }
     pub fn jump(_: Jump) {
         with_fix(|f| f.route = Some(true))
     }
@@ -533,6 +546,68 @@ mod enabled {
         with_fix(|f| v = f.reason.take());
         v
     }
+
+    #[derive(Default)]
+    pub struct Space {
+        pub map: usize, pub desc: usize, pub aux: usize,
+        pub segments: usize, pub ever: usize, pub blocks: usize, pub va: usize,
+    }
+    pub fn dash_bytes<K: Eq + std::hash::Hash, V>(map: &dashmap::DashMap<K,V>) -> usize {
+        let shards = map.shards();
+        std::mem::size_of_val(shards) + shards.iter()
+            .map(|s| s.read().allocation_info().1.size()).sum::<usize>()
+    }
+    type SpaceRead = Box<dyn Fn() -> Space + Send>;
+    struct SpaceLog { csv:String, totals:Vec<usize> }
+    static SPACE_READ: Mutex<Option<(usize, SpaceRead)>> = Mutex::new(None);
+    static SPACE_JOB: Mutex<Option<std::thread::JoinHandle<io::Result<SpaceLog>>>> = Mutex::new(None);
+    pub fn register_space(frames: usize, read: impl Fn() -> Space + Send + 'static) {
+        *SPACE_READ.lock().unwrap() = Some((frames, Box::new(read)));
+    }
+    fn start_space(r: &'static Run) {
+        let Some((budget, read)) = SPACE_READ.lock().unwrap().take() else {return};
+        let epoch = *r.clock.get().unwrap();
+        let mut csv = String::from("backend,page_bytes,end_s,begin_s,finish_s,used_frames,frame_budget,frame_pct,mapping_bytes,descriptor_bytes,aux_bytes,management_bytes,calico_segments,calico_slots,calico_live,calico_ever,calico_live_pct,calico_ever_pct,vm_blocks,vm_reserved_bytes\n");
+        let mut totals=Vec::with_capacity(r.n+1);
+        let sample = move |out: &mut String, totals:&mut Vec<usize>, end: u64| -> io::Result<()> {
+            use std::fmt::Write as _;
+            let begin = epoch.elapsed().as_secs_f64();
+            let used = r.life.lock().unwrap().state.live;
+            let v = read();
+            let finish = epoch.elapsed().as_secs_f64();
+            if finish >= (end + r.step) as f64 {
+                return Err(io::Error::other(format!("missed frame_space boundary {end}")));
+            }
+            let pct = |n:u64,d:usize| if d==0 {String::new()} else {format!("{:.6}",100.0*n as f64/d as f64)};
+            let cal = if r.backend=="calico" {
+                let slots=v.segments*1024;
+                format!("{},{slots},{used},{},{},{}",v.segments,v.ever,pct(used,slots),pct(v.ever as u64,slots))
+            } else {",,,,,".into()};
+            let vm = if r.backend=="vmcache" {format!("{},{}",v.blocks,v.va)} else {",".into()};
+            totals.push(v.map+v.desc+v.aux);
+            writeln!(out,"{},{},{end},{begin:.6},{finish:.6},{used},{budget},{},{},{},{},{},{cal},{vm}",
+                r.backend,crate::page::PAGE_SIZE,pct(used,budget),v.map,v.desc,v.aux,v.map+v.desc+v.aux).unwrap();
+            Ok(())
+        };
+        // Sample the baseline before releasing the workers.
+        let baseline = sample(&mut csv,&mut totals,0);
+        *SPACE_JOB.lock().unwrap() = Some(std::thread::spawn(move || {
+            baseline?;
+            for i in 1..=r.n {
+                let end = i as u64*r.step;
+                let due = epoch + std::time::Duration::from_secs(end);
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+                sample(&mut csv,&mut totals,end)?;
+            }
+            Ok(SpaceLog{csv,totals})
+        }));
+    }
+    fn finish_space() -> io::Result<Option<SpaceLog>> {
+        SPACE_JOB.lock().unwrap().take().map(|j|
+            j.join().map_err(|_| io::Error::other("frame_space sampler panicked"))?
+        ).transpose()
+    }
+
     pub mod monitor {
         use super::*;
         pub fn configured() -> bool {
@@ -541,6 +616,7 @@ mod enabled {
         pub fn start() {
             let r=RUN.get().unwrap();
             r.clock.set(Instant::now()).unwrap();
+            start_space(r);
             #[cfg(feature="zero_backend")]
             start_zero(r);
         }
@@ -601,6 +677,7 @@ mod enabled {
         v.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
     }
     pub fn write_results(_: bool, _: bool) -> io::Result<()> {
+        let space_csv = finish_space()?;
         let r = RUN.get().unwrap();
         let mut a = r.life.lock().unwrap();
         a.snapshot(r.n);
@@ -628,6 +705,30 @@ mod enabled {
         }
         let dir = r.dir.join("summary");
         fs::create_dir(&dir)?;
+        if let Some(data) = space_csv {
+            let tmp = dir.join("frame_space.csv.tmp");
+            let mut output=String::new();
+            for (i,line) in data.csv.lines().enumerate() {
+                use std::fmt::Write as _;
+                if i==0 {
+                    writeln!(output,"{line},bytes_per_resident_page,window_fixes,approx_byte_seconds_per_fix").unwrap();
+                    continue
+                }
+                let n=i-1;
+                let used:u64=line.split(',').nth(5).unwrap().parse().unwrap();
+                let per_page=if used==0 {String::new()} else {format!("{:.3}",data.totals[n] as f64/used as f64)};
+                let mut interval=",".to_string();
+                if n>0 {
+                    let fixes:u64=rows[n-1][7..11].iter().sum();
+                    let area=(data.totals[n-1] as f64 + data.totals[n] as f64)*0.5*r.step as f64;
+                    let per_fix=if fixes==0 {String::new()} else {format!("{:.3}",area/fixes as f64)};
+                    interval=format!("{fixes},{per_fix}");
+                }
+                writeln!(output,"{line},{per_page},{interval}").unwrap();
+            }
+            fs::write(&tmp, output)?;
+            fs::rename(tmp, dir.join("frame_space.csv"))?;
+        }
         let ticks_errors = r.errors.load(Relaxed);
         let total = a.state.pages.iter().sum::<u64>();
         let expected = r.catalog.len + r.created.lock().unwrap().len() as u64;
@@ -646,7 +747,9 @@ mod enabled {
             ("page_residency", RES, 0, 0),
             ("access_method", PATHS, 7, 11),
             ("manage_overhead", CYCLES, 0, 6),
+            ("hint_usage", "bp_frame_hits,bp_table_fallbacks,slot_hits,slot_misses", 16, 20),
         ] {
+            if name == "hint_usage" && !matches!(r.backend, "hash" | "lipah") { continue; }
             let mut out = File::create(dir.join(format!("{name}.csv")))?;
             writeln!(out, "backend,frame_space,scope,window_id,end_s,{head}")?;
             let mut emit = |label: &str,
@@ -689,7 +792,7 @@ mod enabled {
                 }
             }
         }
-        if r.continuous && sum[12..].iter().sum::<u64>() > 0 {
+        if r.continuous && sum[12..16].iter().sum::<u64>() > 0 {
             let mut out = File::create(dir.join("transactions.csv"))?;
             writeln!(
                 out,
@@ -702,7 +805,7 @@ mod enabled {
                     r.backend,
                     if i == r.n { "drain" } else { "interval" },
                     i + 1,
-                    csv(&row[12..])
+                    csv(&row[12..16])
                 )?
             }
         }

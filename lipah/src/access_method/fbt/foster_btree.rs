@@ -609,6 +609,11 @@ fn is_large(page: &Page) -> bool {
     (page.total_bytes_used() as usize) >= MAX_BYTES_USED
 }
 
+// Conventional must traverse the index even if another backend populated
+// the optional sibling hint in a shared native snapshot.
+const CONVENTIONAL_SCAN: bool = cfg!(all(feature = "bp_clock", feature = "no_tree_hint",
+    feature = "no_bp_hint", not(any(feature = "bp_array", feature = "zero_backend"))));
+
 /// A struct that defines the value stored in the inner page of the foster btree.
 pub(crate) struct InnerVal {
     pub page_id: PageId,
@@ -2539,13 +2544,16 @@ impl<T: MemPool> FosterBtreeCursor<T> {
 
         // Loop for traversing from the current page to the leaf page
         // Once we reach this loop, we never go back to the outer loop.
+        let mut before_leaf = false;
         loop {
             let this_page = current_page;
             // Check if the current page is a leaf page
             if this_page.is_leaf() {
                 #[cfg(feature = "timer")]
                 let t = Instant::now();
-                let mut slot = this_page.lower_bound_slot_id(&self.l_key());
+                let mut slot = if before_leaf { 1 } else {
+                    this_page.lower_bound_slot_id(&self.l_key())
+                };
                 #[cfg(feature = "timer")]
                 self.scan_timers
                     .record_key_compare(t.elapsed().as_nanos() as u64);
@@ -2557,6 +2565,9 @@ impl<T: MemPool> FosterBtreeCursor<T> {
                 // If query is 6 -> Go to the foster child
                 // If query is 7 -> Go to the foster child
                 if this_page.has_foster_child() && this_page.foster_child_slot_id() <= slot {
+                    // The first key >= the scan bound can be the foster separator.
+                    // If the bound precedes it, start at the child's first data slot.
+                    before_leaf = before_leaf || self.l_key() < this_page.get_btree_key(this_page.foster_child_slot_id());
                     // We need to traverse the foster child
                     let val = InnerVal::from_bytes(this_page.get_foster_val());
                     let foster_page_key = PageFrameKey::new_with_frame_id(
@@ -3171,7 +3182,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
     /// Try to use the sibling hint for O(1) leaf-to-leaf transition (LIPAH-style).
     /// Returns true if the hint was valid and the cursor is now positioned on the next leaf.
     fn try_sibling_hint(&mut self, sib_page_id: u32, sib_frame_id: u32) -> bool {
-        if sib_page_id == u32::MAX {
+        if CONVENTIONAL_SCAN || sib_page_id == u32::MAX {
             return false; // No hint set
         }
 
@@ -3216,6 +3227,9 @@ impl<T: MemPool> FosterBtreeCursor<T> {
         next_frame_id: u32,
     ) {
         let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
+        if CONVENTIONAL_SCAN {
+            return;
+        }
         let old_key = PageFrameKey::new_with_frame_id(self.btree.c_key, old_page_id, old_frame_id);
         if !self.btree.mem_pool.is_in_mem(old_key) {
             return;
@@ -4719,6 +4733,22 @@ mod tests {
         let child0_key = child0.page_frame_key().unwrap();
 
         (parent_key, child0_key)
+    }
+
+    #[test]
+    fn scan_bound_before_foster_separator() {
+        let bp = crate::bp::get_test_bp_clock::<1>(8);
+        let (root, child) = build_single_child_with_foster_child_tree(bp.clone(), MIN_BYTES_USED);
+        let parent_leaf = bp.get_page_for_read(child).unwrap();
+        let next = InnerVal::from_bytes(parent_leaf.get_foster_val());
+        drop(parent_leaf);
+        let container = root.p_key().c_key;
+        let mut leaf = bp.get_page_for_write(PageFrameKey::new(container, next.page_id)).unwrap();
+        assert!(leaf.insert(&to_bytes(21), b"value", false));
+        drop(leaf);
+        let tree = Arc::new(FosterBtree::load(container, bp, root.p_key().page_id));
+        let mut cursor = FosterBtreeCursor::new(&tree, &to_bytes(15), &to_bytes(25));
+        assert_eq!(cursor.get_kv().unwrap().0, to_bytes(21));
     }
 
     fn build_single_child_tree<T: MemPool>(

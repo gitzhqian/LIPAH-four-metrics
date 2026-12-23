@@ -3853,6 +3853,55 @@ mod tests {
 
 // Foster B-tree adapter. Preserve native hint formats and repair policy.
 use super::unified::Physical;
+// Unified TPC-C's secondary value ends with eight bytes shared by native
+// snapshots. Keep the full PID. Only the LIPAH adapter tags the frame word;
+// legacy (untagged) hints still work. Always verify the page and record key.
+const SLOT_HINTS: bool = cfg!(all(feature = "bp_clock",
+    not(any(feature = "no_bp_hint", feature = "no_tree_hint", feature = "zero_backend", feature = "bp_array"))));
+const SLOT_TAG: u32 = 1 << 31;
+const SLOT_BITS: u32 = crate::page::PAGE_SIZE.ilog2() - 4;
+const FRAME_BITS: u32 = 31 - SLOT_BITS;
+const FRAME_MASK: u32 = (1 << FRAME_BITS) - 1;
+
+fn native_position(pid: u32, frame: u32, slot: u32) -> RecordHandle {
+    if SLOT_HINTS {
+        let _scope = pt::time_phase(pt::Phase::Reference);
+        if frame <= FRAME_MASK && slot > 0 && slot < (1 << SLOT_BITS) {
+            let packed = SLOT_TAG | (slot << FRAME_BITS) | frame;
+            if packed != u32::MAX {
+                return RecordHandle::new(pid, packed);
+            }
+        }
+        // A frame too large for a tagged handle can still be an ordinary hint.
+        return RecordHandle::new(pid, if frame < SLOT_TAG { frame } else { u32::MAX });
+    }
+    RecordHandle::new(pid, frame)
+}
+
+fn native_hint(h: RecordHandle) -> (RecordHandle, Option<u32>) {
+    if SLOT_HINTS && h.frame_id != u32::MAX && h.frame_id & SLOT_TAG != 0 {
+        let _scope = pt::time_phase(pt::Phase::Validate);
+        let slot = (h.frame_id & !SLOT_TAG) >> FRAME_BITS;
+        return (RecordHandle::new(h.page_id, h.frame_id & FRAME_MASK), Some(slot));
+    }
+    (h, None)
+}
+
+fn record_slot(page: &crate::page::Page, key: &[u8], hint: Option<(RecordHandle, Option<u32>)>) -> Option<u32> {
+    if let Some((h, Some(i))) = hint {
+        let valid = {
+            let _scope = pt::time_phase(pt::Phase::Validate);
+            h.page_id == page.get_id() && i > 0 && i < page.high_fence_slot_id()
+                && !(page.has_foster_child() && i == page.foster_child_slot_id())
+                && page.get_raw_key(i) == key
+        };
+        pt::hint_event(if valid { pt::HintEvent::SlotHit } else { pt::HintEvent::SlotMiss });
+        if valid { return Some(i); }
+    }
+    let i = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;
+    (i != 0 && page.get_raw_key(i) == key).then_some(i)
+}
+
 impl<M: MemPool> NoWaitTxnStorage<M> {
     fn unified_tree(&self, c: ContainerId) -> Result<&Arc<FosterBtree<M>>, TxnStorageStatus> {
         self.pss
@@ -3879,16 +3928,14 @@ impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
         k: &[u8],
         h: Option<RecordHandle>,
     ) -> Result<(Vec<u8>, RecordHandle), TxnStorageStatus> {
+        let hint = h.map(native_hint);
         let page = self
             .unified_tree(c)?
-            .traverse_to_leaf_for_read_with_hint(k, h.map(|p| record_handle_to_pf_key(&p, c)));
-        let i = page.upper_bound_slot_id(&BTreeKey::new(k)) - 1;
-        if i == 0 || page.get_raw_key(i) != k {
-            return Err(TxnStorageStatus::KeyNotFound);
-        }
+            .traverse_to_leaf_for_read_with_hint(k, hint.map(|(p, _)| record_handle_to_pf_key(&p, c)));
+        let i = record_slot(&page, k, hint).ok_or(TxnStorageStatus::KeyNotFound)?;
         Ok((
             page.get_val(i).to_vec(),
-            RecordHandle::new(page.get_id(), page.frame_id()),
+            native_position(page.get_id(), page.frame_id(), i),
         ))
     }
     fn put_raw(
@@ -3906,12 +3953,10 @@ impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
                 .insert_kv(k, v.expect("insert needs value"), false)
                 .map_err(Into::into);
         }
+        let hint = native_hint(h);
         let mut page =
-            tree.traverse_to_leaf_for_write_with_hint(k, Some(record_handle_to_pf_key(&h, c)));
-        let i = page.upper_bound_slot_id(&BTreeKey::new(k)) - 1;
-        if i == 0 || page.get_raw_key(i) != k {
-            return Err(TxnStorageStatus::KeyNotFound);
-        }
+            tree.traverse_to_leaf_for_write_with_hint(k, Some(record_handle_to_pf_key(&hint.0, c)));
+        let i = record_slot(&page, k, Some(hint)).ok_or(TxnStorageStatus::KeyNotFound)?;
         if let Some(bytes) = v {
             tree.update_at_slot_or_split(&mut page, i, k, bytes);
         } else {
@@ -3940,8 +3985,8 @@ impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
         }
         cur.1 = true;
         Ok(cur.0.get_kv().map(|(k, v)| {
-            let (pid, frame, _) = cur.0.get_physical_address();
-            (k, v, RecordHandle::new(pid, frame))
+            let (pid, frame, slot) = cur.0.get_physical_address();
+            (k, v, native_position(pid, frame, slot))
         }))
     }
     fn secondary_value(&self, pk: &[u8]) -> Vec<u8> {
@@ -3970,5 +4015,29 @@ impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
                     .opportunistic_update(&[pk, &p.to_bytes()].concat(), h.page_id != p.page_id)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod native_hint_tests {
+    use super::*;
+
+    #[test]
+    fn stale_and_legacy_record_hints() {
+        assert_eq!(native_hint(RecordHandle::default()).1, None);
+        let legacy = RecordHandle::new(7, 10);
+        assert_eq!(native_hint(legacy), (legacy, None));
+        let tagged = native_position(7, 10, 2);
+        let decoded = native_hint(RecordHandle::from_bytes(&tagged.to_bytes()));
+        assert_eq!(decoded, (legacy, SLOT_HINTS.then_some(2)));
+        assert_eq!(native_hint(native_position(7, 10, 1 << SLOT_BITS)), (legacy, None));
+        let mut page = crate::page::Page::new(7);
+        page.init_as_root();
+        assert!(page.insert(b"b", b"v", false));
+        assert!(page.insert(b"d", b"v", false));
+        assert_eq!(record_slot(&page, b"d", Some(decoded)), Some(2));
+        assert!(page.insert(b"a", b"v", false)); // d moved to slot 3
+        assert_eq!(record_slot(&page, b"d", Some(decoded)), Some(3));
+        assert_eq!(record_slot(&page, b"x", Some((legacy, Some(u32::MAX)))), None);
     }
 }

@@ -187,6 +187,15 @@ impl<E: EvictionPolicy> FrameManager<E> {
     // ------------------------------------------------------------------
 
     #[inline]
+#[cfg(feature="pt_page_access")]
+    pub(crate) fn space_base(&self) -> crate::page_access_profile::Space {
+        // concurrent-queue 2.5.0 bounded slot: stamp and a u32 frame id.
+        let slot = std::mem::size_of::<(std::sync::atomic::AtomicUsize,u32)>();
+        crate::page_access_profile::Space {
+            desc:self.metas.mapped_bytes(),
+            aux:self.num_frames*slot,..Default::default()
+        }
+    }
     pub fn num_frames(&self) -> usize {
         self.num_frames
     }

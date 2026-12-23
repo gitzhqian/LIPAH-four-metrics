@@ -28,6 +28,12 @@ fn load_validation_version(bucket: &Bucket) -> u64 {
 }
 
 /// Chain node: key, value (frame id), and atomic next pointer. Retired on remove via epoch.
+#[cfg(feature="pt_page_access")]
+static SPACE_NODES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(feature="pt_page_access")]
+impl Drop for ChainNode {
+    fn drop(&mut self) { SPACE_NODES.fetch_sub(1,Ordering::Relaxed); }
+}
 struct ChainNode {
     key: PageKey,
     value: u32,
@@ -106,6 +112,11 @@ pub struct OptimisticPageMap {
 }
 
 impl OptimisticPageMap {
+#[cfg(feature="pt_page_access")]
+    pub(crate) fn space_bytes(&self)->usize {
+        self.buckets.capacity()*std::mem::size_of::<Bucket>()+
+            SPACE_NODES.load(Ordering::Relaxed)*std::mem::size_of::<ChainNode>()
+    }
     pub fn new(num_buckets: usize) -> Self {
         let buckets = (0..num_buckets).map(|_| Bucket::new()).collect();
         Self {
@@ -418,6 +429,8 @@ impl OptimisticPageMap {
                 *inlined = Some((key, frame_id));
             } else {
                 let current = bucket.chain_head.load(Ordering::Acquire, &guard);
+                #[cfg(feature="pt_page_access")]
+                SPACE_NODES.fetch_add(1,Ordering::Relaxed);
                 let new_node = Owned::new(ChainNode {
                     key,
                     value: frame_id,
@@ -476,6 +489,8 @@ impl OptimisticPageMap {
                 *inlined = Some((key, frame_id));
             } else {
                 let current = bucket.chain_head.load(Ordering::Acquire, &guard);
+                #[cfg(feature="pt_page_access")]
+                SPACE_NODES.fetch_add(1,Ordering::Relaxed);
                 let new_node = Owned::new(ChainNode {
                     key,
                     value: frame_id,

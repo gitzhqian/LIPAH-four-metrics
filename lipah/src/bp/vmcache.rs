@@ -181,6 +181,8 @@ pub struct VMCachePool<
     pages: PagePtrWrap,
     #[allow(clippy::vec_box)]
     metas: Vec<OnceLock<Box<[UnsafeCell<FMeta>]>>>,
+    #[cfg(feature="pt_page_access")]
+    space_blocks: AtomicUsize,
     stats: BPStats,
     #[cfg(feature = "pt_profile_expand")]
     frame_use: SparseFrameUseTracker,
@@ -223,6 +225,14 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
     }
 
     const BLOCK:usize=256;
+#[cfg(feature="pt_page_access")]
+    pub fn space_stats(&self)->pt::Space {
+        let blocks=self.space_blocks.load(Ordering::Relaxed);
+        let dir=self.metas.capacity()*std::mem::size_of::<OnceLock<Box<[UnsafeCell<FMeta>]>>>();
+        pt::Space { blocks,va:Self::PAGE_ENTRIES*PAGE_SIZE,
+            desc:dir+blocks*Self::BLOCK*std::mem::size_of::<FMeta>(),
+            aux:self.resident_set.len()*std::mem::size_of::<std::sync::atomic::AtomicU64>(),..Default::default() }
+    }
     // Addresses remain stable until the pool is dropped. Same virtual offsets,
     // frame IDs and replacement policy. Never zero-initialize a live latch.
     #[inline]
@@ -232,9 +242,12 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         self.metas[block].get_or_init(||{
             let _alloc = pt::time_phase(pt::Phase::Alloc);
             let base=block*Self::BLOCK;
-            (base..(base+Self::BLOCK).min(Self::PAGE_ENTRIES))
+            let allocated=(base..(base+Self::BLOCK).min(Self::PAGE_ENTRIES))
                 .map(|n|UnsafeCell::new(FMeta::new(n as u32)))
-                .collect::<Vec<_>>().into_boxed_slice()
+                .collect::<Vec<_>>().into_boxed_slice();
+            #[cfg(feature="pt_page_access")]
+            self.space_blocks.fetch_add(1,Ordering::Relaxed);
+            allocated
         })[i%Self::BLOCK].get()
     }
 
@@ -263,6 +276,8 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
             container_manager,
             pages: PagePtrWrap::new(raw as *mut Page),
             metas,
+            #[cfg(feature="pt_page_access")]
+            space_blocks:AtomicUsize::new(0),
             stats: BPStats::new(),
             #[cfg(feature = "pt_profile_expand")]
             frame_use: SparseFrameUseTracker::new(Self::PAGE_ENTRIES),

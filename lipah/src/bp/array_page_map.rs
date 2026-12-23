@@ -17,7 +17,15 @@ pub(super) const LOADING: u32 = u32::MAX - 1;
 const SEGMENT_SIZE: usize = 1024;
 
 type SegmentKey = (ContainerKey, u32);
-type Segment = [AtomicU32; SEGMENT_SIZE];
+struct Segment {
+    slots: [AtomicU32; SEGMENT_SIZE],
+    #[cfg(feature="pt_page_access")]
+    seen: [AtomicU64; SEGMENT_SIZE/64],
+}
+impl std::ops::Deref for Segment {
+    type Target=[AtomicU32; SEGMENT_SIZE];
+    fn deref(&self)->&Self::Target { &self.slots }
+}
 
 struct CachedSegment {
     map_id: u64,
@@ -33,6 +41,8 @@ thread_local! {
 pub(super) struct ArrayPageMap {
     id: u64,
     segments: DashMap<SegmentKey, Arc<Segment>>,
+    #[cfg(feature="pt_page_access")]
+    ever: AtomicU64,
 }
 
 pub(super) struct ArraySlot {
@@ -51,6 +61,24 @@ impl ArraySlot {
 }
 
 impl ArrayPageMap {
+    pub(super) fn publish_space_slot(&self,key:PageKey,frame:u32) {
+        let slot=self.slot(key);
+        #[cfg(feature="pt_page_access")]
+        {
+            let bit=1u64<<(slot.index%64);
+            if slot.segment.seen[slot.index/64].fetch_or(bit,Ordering::Relaxed)&bit==0 {
+                self.ever.fetch_add(1,Ordering::Relaxed);
+            }
+        }
+        slot.store(frame);
+    }
+#[cfg(feature="pt_page_access")]
+    pub(super) fn space_counts(&self,s:&mut pt::Space) {
+        s.map=pt::dash_bytes(&self.segments);
+        s.segments=self.segments.len();
+        s.ever=self.ever.load(Ordering::Relaxed) as usize;
+        s.map+=s.segments*(SEGMENT_SIZE*std::mem::size_of::<AtomicU32>()+2*std::mem::size_of::<usize>());
+    }
     pub(super) fn new() -> Self {
         let id = NEXT_MAP_ID
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
@@ -58,6 +86,8 @@ impl ArrayPageMap {
         Self {
             id,
             segments: DashMap::new(),
+            #[cfg(feature="pt_page_access")]
+            ever:AtomicU64::new(0),
         }
     }
 
@@ -108,7 +138,8 @@ impl ArrayPageMap {
         let segment = self.find_segment(group).unwrap_or_else(|| {
             let _allocate=pt::time_phase(pt::Phase::Alloc);
             let entry = directory_entry(&self.segments, group)
-                .or_insert_with(|| Arc::new(std::array::from_fn(|_| AtomicU32::new(EMPTY))));
+                .or_insert_with(|| Arc::new(Segment {slots:std::array::from_fn(|_| AtomicU32::new(EMPTY)),
+                #[cfg(feature="pt_page_access")] seen:std::array::from_fn(|_|AtomicU64::new(0))}));
             let segment = Arc::clone(entry.value());
             self.cache_segment(group, &segment);
             segment
