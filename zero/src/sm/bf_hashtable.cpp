@@ -248,7 +248,7 @@ bf_hashtable<T>::bf_hashtable(uint32_t size) : _size(size) {
 
 template<class T>
 uint64_t bf_hashtable<T>::space_bytes() const {
-    return sizeof(*this) + uint64_t(_size)*sizeof(bf_hashbucket<T>) + _extra_space.load(std::memory_order_relaxed);
+    return uint64_t(_size)*sizeof(bf_hashbucket<T>) + _extra_space.load(std::memory_order_relaxed);
 }
 template<class T>
 bf_hashtable<T>::~bf_hashtable() {

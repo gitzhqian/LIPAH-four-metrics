@@ -711,18 +711,18 @@ mod enabled {
             for (i,line) in data.csv.lines().enumerate() {
                 use std::fmt::Write as _;
                 if i==0 {
-                    writeln!(output,"{line},bytes_per_resident_page,window_fixes,approx_byte_seconds_per_fix").unwrap();
+                    writeln!(output,"{line},bytes_per_resident_page,window_fixes,approx_byte_seconds_per_fix,space-overhead").unwrap();
                     continue
                 }
                 let n=i-1;
                 let used:u64=line.split(',').nth(5).unwrap().parse().unwrap();
                 let per_page=if used==0 {String::new()} else {format!("{:.3}",data.totals[n] as f64/used as f64)};
-                let mut interval=",".to_string();
+                let mut interval=",,".to_string();
                 if n>0 {
                     let fixes:u64=rows[n-1][7..11].iter().sum();
                     let area=(data.totals[n-1] as f64 + data.totals[n] as f64)*0.5*r.step as f64;
                     let per_fix=if fixes==0 {String::new()} else {format!("{:.3}",area/fixes as f64)};
-                    interval=format!("{fixes},{per_fix}");
+                    interval=format!("{fixes},{per_fix},{per_fix}");
                 }
                 writeln!(output,"{line},{per_page},{interval}").unwrap();
             }
