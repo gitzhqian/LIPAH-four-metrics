@@ -1,7 +1,7 @@
 mod inmem;
 pub mod locktable;
 mod ondisk;
-mod ondisk_2pl;
+pub(crate) mod ondisk_2pl;
 mod txn_storage_trait;
 #[cfg(feature = "zero_backend")]
 mod zero;
@@ -371,4 +371,8 @@ mod tests {
     */
 }
 
+#[cfg(feature = "zero_backend")]
 pub mod unified;
+
+mod native_selftest;
+pub use native_selftest::native_selftest;

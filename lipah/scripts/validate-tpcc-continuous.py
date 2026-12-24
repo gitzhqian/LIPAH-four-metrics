@@ -85,7 +85,7 @@ def validate_run(case, strict):
     log = case / "run.log"
     cfg, legacy = log_record(log, "tpcc_config"), log_record(log, "tpcc_metrics")
     zero = cfg.get("backend") == "zero-on"
-    expected = CONFIG
+    expected = dict(CONFIG, cc="lipah_unified_nowait_2pl_v1" if zero else "lipah_native_nowait_2pl_v1")
     if strict:
         require(all(cfg.get(k) == v for k, v in expected.items()), f"{case}: unexpected config {cfg}")
         require("pt_profile_expand_start mode=cold " in log.read_text(errors="replace"),

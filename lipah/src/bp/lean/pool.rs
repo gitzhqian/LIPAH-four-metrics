@@ -120,18 +120,18 @@ impl Pool {
     pub(super) fn set_trees(&self, n: usize) {
         self.trees.store(n as u32, Relaxed)
     }
-    pub(super) fn tracked_parts(&self) -> [usize; 4] {
-        // x86_64 concurrent-queue 2.x bounded slots contain an AtomicUsize
-        // stamp and a u32 payload padded to usize alignment.
-        let descriptors = self.len() * size_of::<FrameMeta<Clock>>();
-        let auxiliary = size_of::<Self>()
-            + self.len() * (size_of::<State>() + 2 * size_of::<usize>())
-            + self.trees.load(Relaxed) as usize
-                * (size_of::<super::tree::Tree>() + 2 * size_of::<usize>());
-        let directory = self.directory.as_ref().map_or(0, PageToFrame::slot_bytes);
-        let inflight = super::map_bytes(&self.flights)
+    pub(super) fn tracked_parts(&self) -> pt::Space {
+        let mut space = self.frames.space_base();
+        // Both layouts allocate parent and child counters in State.
+        // The tagged child word replaces a PID in place, with no extra page bytes.
+        space.reverse = self.len() * 2 * size_of::<AtomicU32>();
+        space.map = space.reverse + self.directory.as_ref().map_or(0, PageToFrame::slot_bytes);
+        space.desc += self.len() * size_of::<State>() - space.reverse;
+        space.inflight = super::map_bytes(&self.flights)
             + self.flights.len() * (size_of::<Flight>() + 2 * size_of::<usize>());
-        [descriptors, auxiliary, directory, inflight]
+        space.aux += space.inflight + self.trees.load(Relaxed) as usize
+            * (size_of::<super::tree::Tree>() + 2 * size_of::<usize>());
+        space
     }
     pub(super) fn index_for_catalog(&self) -> HashMap<(u16, u32), u32> {
         (0..self.len() as u32)

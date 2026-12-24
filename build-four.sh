@@ -30,9 +30,13 @@ for entry in zero-on:bp_clock,zero_backend,no_bp_hint,no_tree_hint hash:bp_clock
     envargs+=(LIPAH_BACKEND=zero ZERO_SWIZZLE=1 ZERO_CREATE=1 ZERO_BUFFER_MIB=96 ZERO_LOAD_WAL=0 LIPAH_ZERO_TPCC_DIRTY=1 "ZERO_DB_DIR=$db")
   fi
   cfg=$(env "${envargs[@]}" "$exe" --print-profile-config)
-  [[ $cfg == "tpcc_build page_size_bytes=4096 backend=$b cc=lipah_unified_nowait_2pl_v1 schema=baseline" ]] || { echo "配置错误 $cfg" >&2; exit 1; }
+  cc=lipah_native_nowait_2pl_v1
+  [[ $b != zero-on ]] || cc=lipah_unified_nowait_2pl_v1
+  [[ $cfg == "tpcc_build page_size_bytes=4096 backend=$b cc=$cc schema=baseline" ]] || { echo "配置错误 $cfg" >&2; exit 1; }
   timeout --kill-after=5 120 env "${envargs[@]}" LIPAH_UNIFIED_SELFTEST=1 "$exe" --phase load --db-dir "$db" --buffer-mib 96 --num-warehouses 1 --num-threads 2 >"build-logs/$b-test.log" 2>&1 || { tail -40 "build-logs/$b-test.log";exit 1; }
-  grep -Fx 'unified_selftest PASS' "build-logs/$b-test.log"
+  marker="native_selftest PASS"
+  [[ $b != zero-on ]] || marker="unified_selftest PASS"
+  grep -Fx "$marker" "build-logs/$b-test.log"
   sha256sum "$exe" "bin/$b/ycsb" >>"$tmp/hashes"
 done
 mv -- "$tmp/hashes" verified-binaries.sha256

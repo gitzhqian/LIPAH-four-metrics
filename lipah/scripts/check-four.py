@@ -16,7 +16,8 @@ def validate(root):
             check(keys==[k+'_cycles' for k in fields],'cost7 schema')
             b=rows[0]['backend']
             forbidden=[] if b in ('vmcache','predicache') else ['move']
-            if b in ('hash','calico','vmcache'): forbidden+=['reference','validate']
+            if b in ('hash','vmcache'): forbidden+=['reference','validate']
+            if b=='calico': forbidden+=['validate']
             if b=='vmcache': forbidden+=['mapping']
             check(all(int(r[k+'_cycles'])==0 for r in rows for k in forbidden),'unsupported cost '+b)
         data=[{k:int(r[k]) for k in keys} for r in rows]

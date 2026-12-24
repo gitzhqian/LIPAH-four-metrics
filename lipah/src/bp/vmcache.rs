@@ -230,7 +230,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         let blocks=self.space_blocks.load(Ordering::Relaxed);
         let dir=self.metas.capacity()*std::mem::size_of::<OnceLock<Box<[UnsafeCell<FMeta>]>>>();
         pt::Space { blocks,va:Self::PAGE_ENTRIES*PAGE_SIZE,
-            desc:dir+blocks*Self::BLOCK*std::mem::size_of::<FMeta>(),
+            map:dir, desc:blocks*Self::BLOCK*std::mem::size_of::<FMeta>(),
             aux:self.resident_set.len()*std::mem::size_of::<std::sync::atomic::AtomicU64>(),..Default::default() }
     }
     // Addresses remain stable until the pool is dropped. Same virtual offsets,

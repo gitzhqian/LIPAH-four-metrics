@@ -329,7 +329,7 @@ pub fn main() {
         } else if cfg!(feature = "bp_array") {
             ("calico", "buffer_frames")
         } else if cfg!(feature = "bp_clock") {
-            (if cfg!(feature = "no_bp_hint") { "hash" } else { "lipah" }, "buffer_frames")
+            (if cfg!(feature = "hash_spin") { "hash-spin" } else if cfg!(feature = "no_bp_hint") { "hash" } else { "lipah" }, "buffer_frames")
         } else {
             panic!("page access profiling needs a backend from build-ycsb-frame-profile.sh")
         };
@@ -338,6 +338,11 @@ pub fn main() {
         #[cfg(not(feature = "vmcache"))]
         let slots = num_frames;
         configure_page_access(dir, backend, frame_space, config.exec_time,slots);
+        #[cfg(any(feature="bp_clock",feature="bp_predicache",feature="vmcache"))]
+        {
+            let pool = Arc::clone(&bp);
+            pt::register_space(num_frames, move || pool.space_stats());
+        }
     }
 
     run_benchmark(&config, &txn_storage, &tbl_info, || {
@@ -381,7 +386,7 @@ fn log_profile_config(page_size: usize, zero: bool) {
     } else if cfg!(feature = "bp_array") {
         "array-clock"
     } else if cfg!(feature = "bp_clock") {
-        "clock-hash"
+        if cfg!(feature = "hash_spin") { "hash-spin" } else { "clock-hash" }
     } else if cfg!(feature = "bp_predicache") {
         "predicache"
     } else if cfg!(feature = "vmcache") {
@@ -406,7 +411,7 @@ fn log_profile_config(page_size: usize, zero: bool) {
         "na"
     };
     let state = |enabled| if enabled { "on" } else { "off" };
-    let bp_hint = state(!cfg!(feature = "no_bp_hint"));
+    let bp_hint = state(cfg!(all(feature="bp_clock", not(any(feature="no_bp_hint",feature="bp_array")))) && !zero);
     let tree_hint = state(!cfg!(feature = "no_tree_hint"));
     let frame_profile = state(cfg!(feature = "pt_profile_expand"));
     println!(

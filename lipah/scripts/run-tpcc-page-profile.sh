@@ -140,7 +140,7 @@ cd -- "$repo_root"
 declare -A binaries=()
 
 build_backend() {
-  local backend=$1 features binary expected reported cc=lipah_unified_nowait_2pl_v1
+  local backend=$1 features binary expected reported cc=lipah_native_nowait_2pl_v1
   if [[ -n ${binaries[$backend]:-} ]]; then return; fi
   case "$backend" in
     hash) features=bp_clock,no_bp_hint,no_tree_hint ;;
@@ -201,7 +201,7 @@ engine() {
 }
 
 run_case() {
-  local count=$1 backend=$2 repetition=$3 kind=native loader=hash cc=lipah_unified_nowait_2pl_v1
+  local count=$1 backend=$2 repetition=$3 kind=native loader=hash cc=lipah_native_nowait_2pl_v1
   local base load_results catalogue allocated apparent case_dir free copy
   if [[ $backend == zero-on ]]; then kind=zero; loader=zero-on; cc=lipah_unified_nowait_2pl_v1; fi
   printf '%s,%s,%s\n' "$count" "$backend" "$repetition" >> "$suite/run-order.csv"

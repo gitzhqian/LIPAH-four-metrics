@@ -6,6 +6,9 @@ use std::{cmp::Ordering, io};
 const MAGIC: &[u8; 4] = b"LS01";
 const HEADER: usize = 24;
 const SLOT: usize = 6;
+// Lean supports 4 and 16 KiB pages. The high value-length bit is free in
+// both formats; committed records from earlier snapshots have this bit clear.
+const GHOST: usize = 1 << 15;
 pub type Row = (Vec<u8>, Vec<u8>);
 pub const PID: u64 = 1 << 63;
 pub const COOL: u64 = 1 << 62;
@@ -37,7 +40,30 @@ fn slot(p: &Page, i: usize) -> usize {
 }
 fn entry(p: &Page, i: usize) -> (usize, usize, usize) {
     let s = slot(p, i);
-    (word(p, s), word(p, s + 2), word(p, s + 4))
+    (word(p, s), word(p, s + 2), word(p, s + 4) & !GHOST)
+}
+pub(super) fn is_ghost(p: &Page, i: usize) -> bool {
+    word(p, slot(p, i) + 4) & GHOST != 0
+}
+pub(super) fn mark_ghost(p: &mut Page, i: usize, enabled: bool) {
+    let off = slot(p, i) + 4;
+    let len = word(p, off) & !GHOST;
+    set(p, off, if enabled { len | GHOST } else { len });
+}
+pub(super) fn ghost_keys(p: &Page) -> Vec<Vec<u8>> {
+    (0..count(p))
+        .filter(|&i| is_ghost(p, i))
+        .map(|i| key(p, i))
+        .collect()
+}
+pub(super) fn restore_ghosts(p: &mut Page, keys: &[Vec<u8>]) {
+    if level(p) == 0 {
+        for key in keys {
+            if let Ok(i) = search(p, key) {
+                mark_ghost(p, i, true);
+            }
+        }
+    }
 }
 pub fn key(p: &Page, i: usize) -> Vec<u8> {
     let (a, k, _) = entry(p, i);

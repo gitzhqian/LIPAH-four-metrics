@@ -68,6 +68,8 @@ fn main() -> io::Result<()> {
         "predicache"
     } else if cfg!(feature = "bp_array") {
         "calico"
+    } else if cfg!(feature = "hash_spin") {
+        "hash-spin"
     } else if cfg!(all(feature = "bp_clock", feature = "no_bp_hint")) {
         "hash"
     } else if cfg!(feature = "bp_clock") {
@@ -79,7 +81,12 @@ fn main() -> io::Result<()> {
     #[cfg(feature="lean_backend")]
     let backend=fbtree::bp::lean::Mode::env().map_or(backend,|m|m.name());
     if lean_requested && !cfg!(feature="lean_backend"){return Err(io::Error::other("rebuild with lean_backend"))}
-    let cc = "lipah_unified_nowait_2pl_v1";
+    let has_bp_hint = cfg!(all(feature = "bp_clock", not(feature = "no_bp_hint")));
+    let has_tree_hint = !cfg!(feature = "no_tree_hint");
+    if !zero && (has_bp_hint != (backend == "lipah") || has_tree_hint != (backend == "lipah")) {
+        return Err(io::Error::other("inconsistent TPC-C backend and LIPAH hint features"));
+    }
+    let cc = if zero { "lipah_unified_nowait_2pl_v1" } else { "lipah_native_nowait_2pl_v1" };
     if !lean_requested { assert_eq!(PAGE_SIZE, 4096); }
     if zero {
         #[cfg(not(feature = "zero_backend"))]
@@ -116,10 +123,13 @@ fn main() -> io::Result<()> {
     }
 
     let seed_label=std::env::var("TPCC_WORKER_SEED").unwrap_or_else(|_|"os".to_owned());
+    let lipah_hints = has_bp_hint && has_tree_hint && !zero;
+    let hint_policy = if lipah_hints { "bp+slot" } else { "off" };
+    let policy = if zero { "deferred" } else { "native-ghost-insert" };
     println!(
         "tpcc_config backend={backend} cc={cc} page_size_bytes={PAGE_SIZE} key_bytes=table-specific \
          value_bytes=table-specific warehouses={} buffer_mib={} threads={} duration_s={} \
-         seed={seed_label} schema=baseline warehouse_selection=random-per-attempt wal=0 write_policy=deferred",
+         seed={seed_label} schema=baseline warehouse_selection=random-per-attempt wal=0 write_policy={policy} lipah_hints={hint_policy}",
         args.num_warehouses, args.buffer_mib, args.num_threads, args.exec_time
     );
 
@@ -145,7 +155,7 @@ fn main() -> io::Result<()> {
     if args.phase == Phase::Load {
         let storage = NoWaitTxnStorage::new(&bp);
         if std::env::var("LIPAH_UNIFIED_SELFTEST").as_deref()==Ok("1"){
-            fbtree::txn_storage::unified::selftest(storage);
+            fbtree::txn_storage::native_selftest(&storage);
             return Ok(());
         }
         tpcc_gen_all_tables(&storage, args.num_warehouses);
@@ -162,10 +172,18 @@ fn main() -> io::Result<()> {
         return out.flush();
     }
 
-    let storage = fbtree::txn_storage::unified::Unified::new(storage);
     let tables = tpcc_load_schema(&storage);
     let frame_space = if cfg!(feature = "vmcache") { "vmcache_virtual_slots" } else { "buffer_frames" };
     run_measurement(&args, &storage, &tables, |config| {
+        if !page_stats_on(false) {
+            bp.flush_all_and_reset().expect("cold start");
+            if config.warmup_time > 0 {
+                fbtree::tpcc::prelude::run_tpcc(true, config, &storage, &tables);
+                storage.verify_finished();
+            }
+            return pt::configure_tpcc(args.profile(), backend, "buffer_frames", args.catalog(),
+                args.exec_time, args.buffer_mib as usize * MIB / PAGE_SIZE, args.monitor_interval_s, true);
+        }
         bp.prepare_cold_start().expect("clear the TPC-C buffer pool");
         #[cfg(feature = "vmcache")]
         let slots = fbtree::bp::VMCachePool::<false, 64>::PAGE_ENTRIES;
@@ -181,6 +199,7 @@ fn main() -> io::Result<()> {
         Ok(())
     })?;
     storage.verify_finished();
+    if !page_stats_on(false) { return pt::write_lean_txn_only(); }
     bp.snapshot_page_access_residency(pt::Life::End);
     bp.print_frame_use_profile();
 
@@ -256,6 +275,14 @@ fn run_zero(args: &Args, db: &Path, manifest: &str) -> io::Result<()> {
     pt::write_results(true, true)
 }
 
+fn page_stats_on(lean: bool) -> bool {
+    match std::env::var("TPCC_PAGE_STATS").as_deref() {
+        Ok("on") => true,
+        Ok("off") => false,
+        Err(_) => !(lean && std::env::var("LEAN_PROFILE").as_deref() == Ok("txn")),
+        _ => panic!("TPCC_PAGE_STATS must be on or off"),
+    }
+}
 impl Args {
     fn catalog(&self) -> &Path {
         self.page_catalog.as_deref().expect("specify --page-catalog")

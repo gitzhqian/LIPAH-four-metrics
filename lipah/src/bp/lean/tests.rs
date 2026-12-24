@@ -74,10 +74,10 @@ fn both_modes_reopen_split_scan_and_reuse() {
     }
 }
 #[test]
-fn unified_secondary_abort_and_compensation() {
+fn native_secondary_abort_and_next_key() {
     for mode in [Mode::Pid, Mode::Swip] {
         let d = tempfile::tempdir().unwrap();
-        tx::unified::selftest(LeanStore::open(d.path(), 24, mode, true, false).unwrap());
+        tx::native_selftest(&LeanStore::open(d.path(), 24, mode, true, false).unwrap());
     }
 }
 
@@ -181,4 +181,55 @@ fn point_readers_during_concurrent_tree_edits() {
         }
         assert_eq!(count, 151);
     }
+}
+
+#[test]
+fn native_ghosts_survive_splits_and_eviction_then_commit_or_abort() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = LeanStore::open(dir.path(), 16, Mode::Swip, true, false).unwrap();
+    let c = store
+        .create_container(
+            0,
+            ContainerOptions::primary("stock", tx::ContainerDS::BTree),
+        )
+        .unwrap();
+    for commit in [false, true] {
+        let t = store.begin_txn(0, TxnOptions::default()).unwrap();
+        for n in 0..640u32 {
+            let k = n.to_be_bytes();
+            store
+                .insert_value(&t, c, k.to_vec(), vec![(n % 251) as u8; 800])
+                .unwrap();
+        }
+        let reader = store.begin_txn(0, TxnOptions::default()).unwrap();
+        assert_eq!(
+            store.get_value(&reader, c, 2u32.to_be_bytes()),
+            Err(Status::TxnConflict)
+        );
+        store.abort_txn(&reader).unwrap();
+        if commit {
+            store.commit_txn(&t, false).unwrap();
+        } else {
+            store.abort_txn(&t).unwrap();
+            let reader = store.begin_txn(0, TxnOptions::default()).unwrap();
+            let i = store
+                .scan_range(&reader, c, ScanOptions::default())
+                .unwrap();
+            assert!(store.iter_next(&reader, &i).unwrap().is_none());
+            store.commit_txn(&reader, false).unwrap();
+        }
+        store.verify_finished();
+    }
+    store.flush().unwrap();
+    drop(store);
+    let store = LeanStore::open(dir.path(), 16, Mode::Swip, false, false).unwrap();
+    let reader = store.begin_txn(0, TxnOptions::default()).unwrap();
+    for n in 0..640u32 {
+        assert_eq!(
+            store.get_value(&reader, c, n.to_be_bytes()).unwrap(),
+            vec![(n % 251) as u8; 800]
+        );
+    }
+    store.commit_txn(&reader, false).unwrap();
+    store.verify_finished();
 }

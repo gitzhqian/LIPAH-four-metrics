@@ -5,15 +5,12 @@ fn run_lean(
     manifest: &str,
     mode: fbtree::bp::lean::Mode,
 ) -> io::Result<()> {
-    use fbtree::{
-        bp::lean::{space, LeanStore},
-        txn_storage::unified::{self, Unified},
-    };
+    use fbtree::bp::lean::{space, LeanStore};
     let frames = args.buffer_mib as usize * MIB / PAGE_SIZE;
     let index = LeanStore::open(db, frames, mode, args.phase == Phase::Load, true)?;
     if args.phase == Phase::Load {
         if std::env::var("LIPAH_UNIFIED_SELFTEST").as_deref() == Ok("1") {
-            unified::selftest(index);
+            fbtree::txn_storage::native_selftest(&index);
             return Ok(());
         }
         tpcc_gen_all_tables(&index, args.num_warehouses);
@@ -25,17 +22,17 @@ fn run_lean(
         index.catalog(&mut out)?;
         return out.flush();
     }
-    let storage = Unified::new(index);
+    let storage = index;
     let tables = tpcc_load_schema(&storage);
-    let index = storage.physical();
-    let low = std::env::var("LEAN_PROFILE").as_deref() == Ok("txn");
+    let index = &storage;
+    let low = !page_stats_on(true);
     run_measurement(args, &storage, &tables, |config| {
         if config.warmup_time > 0 {
             fbtree::tpcc::prelude::run_tpcc(true, config, &storage, &tables);
             storage.verify_finished();
         }
         if low {
-            return pt::configure(
+            return pt::configure_tpcc(
                 args.profile(),
                 mode.name(),
                 "buffer_frames",
@@ -43,6 +40,7 @@ fn run_lean(
                 args.exec_time,
                 frames,
                 args.monitor_interval_s,
+                true,
             );
         }
         let catalog = if config.warmup_time > 0 {
@@ -54,7 +52,7 @@ fn run_lean(
         } else {
             args.catalog().to_path_buf()
         };
-        pt::configure(
+        pt::configure_tpcc(
             args.profile(),
             mode.name(),
             "buffer_frames",
@@ -62,6 +60,7 @@ fn run_lean(
             args.exec_time,
             frames,
             args.monitor_interval_s,
+            false,
         )?;
         space::register(index.pool());
         index.pool().start_frames();

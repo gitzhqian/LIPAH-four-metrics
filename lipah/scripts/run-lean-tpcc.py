@@ -96,7 +96,7 @@ def build(out, kib, tests):
             text=True,
         ).stdout
         if (
-            f"page_size_bytes={kib*1024} backend={mode} cc=lipah_unified_nowait_2pl_v1"
+            f"page_size_bytes={kib*1024} backend={mode} cc=lipah_native_nowait_2pl_v1"
             not in result
         ):
             raise ValueError(result)

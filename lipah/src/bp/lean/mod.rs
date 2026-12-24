@@ -1,4 +1,5 @@
 //! LeanStore-style B+ tree with two interchangeable child-reference encodings.
+mod native;
 mod node;
 mod pool;
 pub mod space;
@@ -8,7 +9,6 @@ use crate::{
     container::ContainerManager,
     page::{Page, PAGE_SIZE},
     txn_storage::{
-        unified::{Iter, Physical, Transaction, Unified},
         ContainerOptions, ContainerType, DBOptions, ScanOptions, TxnOptions, TxnStorageStatus,
         TxnStorageStatus as Status, TxnStorageTrait,
     },
@@ -20,7 +20,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
 };
 pub use tree::Cursor;
 use tree::Tree;
@@ -98,7 +98,6 @@ impl Drop for Database {
 }
 pub struct LeanStore {
     db: Arc<Database>,
-    bulk_engine: OnceLock<Unified<Self>>,
 }
 fn status(e: io::Error) -> Status {
     match e.kind() {
@@ -177,7 +176,6 @@ impl LeanStore {
                 ddl: Mutex::new(()),
                 dirty_schema: create.into(),
             }),
-            bulk_engine: OnceLock::new(),
         })
     }
     pub fn pool(&self) -> &Arc<Pool> {
@@ -191,14 +189,13 @@ impl LeanStore {
             .map(|x| x.1.clone())
             .ok_or(Status::ContainerNotFound)
     }
-    fn engine(&self) -> &Unified<Self> {
-        self.bulk_engine.get_or_init(|| {
-            let _lock = self.db.ddl.lock().unwrap();
-            Unified::new(Self {
-                db: self.db.clone(),
-                bulk_engine: OnceLock::new(),
-            })
-        })
+    pub fn verify_finished(&self) {
+        assert!(self
+            .db
+            .schema
+            .load()
+            .iter()
+            .all(|(_, tree)| tree.locks.is_empty()));
     }
     pub fn flush(&self) -> io::Result<()> {
         self.db.checkpoint()
@@ -249,16 +246,8 @@ impl LeanStore {
         Ok(())
     }
 }
-impl Physical for LeanStore {
-    type Batch = ();
-    type Cursor = Cursor;
-    const NATIVE_UNDO: bool = false;
-    fn start(&self) -> Res<()> {
-        Ok(())
-    }
-    fn finish(&self, _: &(), _: bool) -> Res<()> {
-        Ok(())
-    }
+#[cfg(test)]
+impl LeanStore {
     fn get_raw(
         &self,
         _: &(),
@@ -300,8 +289,8 @@ impl Physical for LeanStore {
     }
 }
 impl TxnStorageTrait for LeanStore {
-    type TxnHandle = Transaction<Self>;
-    type IteratorHandle = Iter<Self>;
+    type TxnHandle = native::Txn;
+    type IteratorHandle = native::Scan;
     fn open_db(&self, _: DBOptions) -> Res<u16> {
         Ok(0)
     }
@@ -336,7 +325,7 @@ impl TxnStorageTrait for LeanStore {
         }
         let _ddl = self.db.ddl.lock().unwrap();
         let mut s = (**self.db.schema.load()).clone();
-        if self.bulk_engine.get().is_some() || s.len() + 11 > self.pool().len() {
+        if s.len() + 11 > self.pool().len() {
             return Err(Status::AbortFailed);
         }
         if s.iter().any(|(opt, _)| opt.name() == o.name()) {
@@ -367,120 +356,122 @@ impl TxnStorageTrait for LeanStore {
             .map_err(status)
     }
 
-    fn begin_txn(
-        &self,
-        db_id: DatabaseId,
-        options: TxnOptions,
-    ) -> Result<Self::TxnHandle, TxnStorageStatus> {
-        self.engine().begin_txn(db_id, options)
+    fn begin_txn(&self, db: DatabaseId, _: TxnOptions) -> Res<Self::TxnHandle> {
+        if db != 0 {
+            return Err(Status::DBNotFound);
+        }
+        Ok(native::Txn::new(self.db.clone()))
     }
-    fn commit_txn(
-        &self,
-        txn: &Self::TxnHandle,
-        async_commit: bool,
-    ) -> Result<(), TxnStorageStatus> {
-        self.engine().commit_txn(txn, async_commit)
+    fn commit_txn(&self, t: &Self::TxnHandle, asynchronous: bool) -> Res<()> {
+        if asynchronous {
+            return Err(Status::AbortFailed);
+        }
+        t.finish(self, true)
     }
-    fn abort_txn(&self, txn: &Self::TxnHandle) -> Result<(), TxnStorageStatus> {
-        self.engine().abort_txn(txn)
+    fn abort_txn(&self, t: &Self::TxnHandle) -> Res<()> {
+        t.finish(self, false)
     }
-    fn wait_for_txn(&self, txn: &Self::TxnHandle) -> Result<(), TxnStorageStatus> {
-        self.engine().wait_for_txn(txn)
+    fn wait_for_txn(&self, _: &Self::TxnHandle) -> Res<()> {
+        Ok(())
     }
-    fn drop_txn(&self, txn: Self::TxnHandle) -> Result<(), TxnStorageStatus> {
-        self.engine().drop_txn(txn)
+    fn drop_txn(&self, t: Self::TxnHandle) -> Res<()> {
+        drop(t);
+        Ok(())
     }
-    fn num_values(
-        &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-    ) -> Result<usize, TxnStorageStatus> {
-        self.engine().num_values(txn, c_id)
+    fn num_values(&self, t: &Self::TxnHandle, c: u16) -> Res<usize> {
+        let i = self.scan_range(t, c, ScanOptions::default())?;
+        self.iter_for_each(t, &i, &mut |_, _| true)
+            .map(|v| v as usize)
     }
-    fn check_value<K: AsRef<[u8]>>(
-        &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        key: K,
-    ) -> Result<bool, TxnStorageStatus> {
-        self.engine().check_value(txn, c_id, key)
+    fn check_value<K: AsRef<[u8]>>(&self, t: &Self::TxnHandle, c: u16, k: K) -> Res<bool> {
+        match self.get_value(t, c, k) {
+            Ok(_) => Ok(true),
+            Err(Status::KeyNotFound) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
-    fn get_value<K: AsRef<[u8]>>(
-        &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        key: K,
-    ) -> Result<Vec<u8>, TxnStorageStatus> {
-        self.engine().get_value(txn, c_id, key)
+    fn get_value<K: AsRef<[u8]>>(&self, t: &Self::TxnHandle, c: u16, k: K) -> Res<Vec<u8>> {
+        let table = self.table(c)?;
+        let txn = t.active(self)?;
+        let v = txn.native_read(&table, k.as_ref(), None)?.0;
+        if let Some(primary) = table.primary {
+            txn.native_read(&self.table(primary)?, &v, None)
+                .map(|r| r.0)
+        } else {
+            Ok(v)
+        }
     }
-    fn insert_value(
-        &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        key: Vec<u8>,
-        value: Vec<u8>,
-    ) -> Result<(), TxnStorageStatus> {
-        self.engine().insert_value(txn, c_id, key, value)
+    fn insert_value(&self, t: &Self::TxnHandle, c: u16, k: Vec<u8>, v: Vec<u8>) -> Res<()> {
+        t.active(self)?
+            .native_insert(&self.table(c)?, &k, &v, None)
+            .map(|_| ())
     }
     fn insert_values(
         &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        kvs: Vec<(Vec<u8>, Vec<u8>)>,
-    ) -> Result<(), TxnStorageStatus> {
-        self.engine().insert_values(txn, c_id, kvs)
+        t: &Self::TxnHandle,
+        c: u16,
+        items: Vec<(Vec<u8>, Vec<u8>)>,
+    ) -> Res<()> {
+        for (k, v) in items {
+            self.insert_value(t, c, k, v)?;
+        }
+        Ok(())
     }
     fn update_value<K: AsRef<[u8]>>(
         &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        key: K,
-        value: Vec<u8>,
-    ) -> Result<(), TxnStorageStatus> {
-        self.engine().update_value(txn, c_id, key, value)
+        t: &Self::TxnHandle,
+        c: u16,
+        k: K,
+        v: Vec<u8>,
+    ) -> Res<()> {
+        t.active(self)?
+            .native_change(&self.table(c)?, k.as_ref(), Some(&v), None)
+            .map(|_| ())
     }
     fn update_value_with_func<K: AsRef<[u8]>, F: FnOnce(&mut [u8])>(
         &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        key: K,
-        func: F,
-    ) -> Result<(), TxnStorageStatus> {
-        self.engine().update_value_with_func(txn, c_id, key, func)
+        t: &Self::TxnHandle,
+        c: u16,
+        k: K,
+        f: F,
+    ) -> Res<()> {
+        let mut v = self.get_value(t, c, k.as_ref())?;
+        f(&mut v);
+        self.update_value(t, c, k, v)
     }
-    fn delete_value<K: AsRef<[u8]>>(
-        &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        key: K,
-    ) -> Result<(), TxnStorageStatus> {
-        self.engine().delete_value(txn, c_id, key)
+    fn delete_value<K: AsRef<[u8]>>(&self, t: &Self::TxnHandle, c: u16, k: K) -> Res<()> {
+        t.active(self)?
+            .native_change(&self.table(c)?, k.as_ref(), None, None)
+            .map(|_| ())
     }
-    fn scan_range(
-        &self,
-        txn: &Self::TxnHandle,
-        c_id: ContainerId,
-        options: ScanOptions,
-    ) -> Result<Self::IteratorHandle, TxnStorageStatus> {
-        self.engine().scan_range(txn, c_id, options)
+    fn scan_range(&self, t: &Self::TxnHandle, c: u16, r: ScanOptions) -> Res<Self::IteratorHandle> {
+        t.scan(self, c, r)
     }
     fn iter_next(
         &self,
-        txn: &Self::TxnHandle,
-        iter: &Self::IteratorHandle,
-    ) -> Result<Option<(Vec<u8>, Vec<u8>)>, TxnStorageStatus> {
-        self.engine().iter_next(txn, iter)
+        t: &Self::TxnHandle,
+        i: &Self::IteratorHandle,
+    ) -> Res<Option<(Vec<u8>, Vec<u8>)>> {
+        i.next(self, t)
     }
     fn iter_for_each(
         &self,
-        txn: &Self::TxnHandle,
-        iter: &Self::IteratorHandle,
+        t: &Self::TxnHandle,
+        i: &Self::IteratorHandle,
         f: &mut dyn FnMut(&[u8], &[u8]) -> bool,
-    ) -> Result<u64, TxnStorageStatus> {
-        self.engine().iter_for_each(txn, iter, f)
+    ) -> Res<u64> {
+        let mut count = 0;
+        while let Some((k, v)) = self.iter_next(t, i)? {
+            count += 1;
+            if !f(&k, &v) {
+                break;
+            }
+        }
+        Ok(count)
     }
-    fn drop_iterator_handle(&self, iter: Self::IteratorHandle) -> Result<(), TxnStorageStatus> {
-        self.engine().drop_iterator_handle(iter)
+    fn drop_iterator_handle(&self, i: Self::IteratorHandle) -> Res<()> {
+        drop(i);
+        Ok(())
     }
 }
 #[cfg(test)]

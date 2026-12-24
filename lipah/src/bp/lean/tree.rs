@@ -11,6 +11,7 @@ use std::{
 
 pub struct Tree {
     pub c: ContainerKey,
+    pub(super) locks: crate::txn_storage::locktable::ConcurrentLockTable,
     root: AtomicU64,
     version: AtomicU64,
     structure: RwLock<()>,
@@ -41,6 +42,7 @@ impl Tree {
     pub fn at(id: u16) -> Self {
         Self {
             c: ContainerKey::new(0, id),
+            locks: Default::default(),
             root: AtomicU64::new(PID),
             version: AtomicU64::new(0),
             structure: RwLock::new(()),
@@ -82,6 +84,15 @@ impl Tree {
         }
     }
     pub fn get(&self, pool: &Pool, k: &[u8]) -> io::Result<Vec<u8>> {
+        self.visit(pool, k, |v| v.to_vec())
+    }
+    pub(super) fn visit<T>(
+        &self,
+        pool: &Pool,
+        k: &[u8],
+        f: impl FnOnce(&[u8]) -> T,
+    ) -> io::Result<T> {
+        let mut f = Some(f);
         use std::sync::atomic::Ordering::Acquire;
         // Read guards make all byte accesses legal in Rust. Try-latch the
         // child before releasing its parent. The epoch covers multi-page edits.
@@ -93,11 +104,10 @@ impl Tree {
                         break;
                     }
                     if node::level(&g) == 0 {
-                        let answer = node::search(&g, k)
-                            .map(|i| node::value(&g, i).to_vec())
-                            .map_err(|_| io::Error::from(io::ErrorKind::NotFound));
+                        let pos = node::search(&g, k);
                         if self.version.load(Acquire) == version {
-                            return answer;
+                            let i = pos.map_err(|_| io::ErrorKind::NotFound)?;
+                            return Ok(f.take().unwrap()(node::value(&g, i)));
                         }
                         break;
                     }
@@ -117,7 +127,42 @@ impl Tree {
             let (p, _) = self.leaf(pool, k, false)?;
             let g = p.read();
             let i = node::search(&g, k).map_err(|_| io::ErrorKind::NotFound)?;
-            Ok(node::value(&g, i).to_vec())
+            Ok(f.take().unwrap()(node::value(&g, i)))
+        })
+    }
+    // Seek from the root, following upper fences across empty leaves. Do not
+    // retain cached tuple bytes across transactional lock acquisitions.
+    pub(super) fn first_ge(&self, pool: &Pool, start: &[u8]) -> io::Result<Option<Row>> {
+        self.visit_ge(pool, start, |row, _| row)
+    }
+    pub(super) fn visit_ge<T>(
+        &self,
+        pool: &Pool,
+        start: &[u8],
+        f: impl FnOnce(Option<Row>, bool) -> T,
+    ) -> io::Result<T> {
+        let mut visit = Some(f);
+        retry(|| {
+            let _stable = self.structure.read().unwrap();
+            let mut key = start.to_vec();
+            let mut crossed = false;
+            loop {
+                let (p, _) = self.leaf(pool, &key, false)?;
+                let g = p.read();
+                let i = node::search(&g, &key).unwrap_or_else(|i| i);
+                if i < node::count(&g) {
+                    return Ok(visit.take().unwrap()(
+                        Some((node::key(&g, i), node::value(&g, i).to_vec())),
+                        crossed,
+                    ));
+                }
+                let high = node::high(&g);
+                if high.is_empty() {
+                    return Ok(visit.take().unwrap()(None, crossed));
+                }
+                key = high.to_vec();
+                crossed = true;
+            }
         })
     }
     pub fn next(&self, pool: &Pool, cur: &mut Cursor) -> io::Result<Option<Row>> {
@@ -151,6 +196,32 @@ impl Tree {
         }
     }
     pub fn put(&self, pool: &Pool, k: &[u8], old: bool, v: Option<&[u8]>) -> io::Result<()> {
+        self.put_record(pool, k, old, v, false)
+    }
+    pub(super) fn clear_ghost(&self, pool: &Pool, k: &[u8]) -> io::Result<()> {
+        retry(|| {
+            let _guard = self.structure.read().unwrap();
+            let (pin, _) = self.leaf(pool, k, false)?;
+            let mut page = pin.write();
+            let i = node::search(&page, k).map_err(|_| io::ErrorKind::NotFound)?;
+            assert!(
+                node::is_ghost(&page, i),
+                "missing native insert reservation"
+            );
+            node::mark_ghost(&mut page, i, false);
+            page.dirty()
+                .store(true, std::sync::atomic::Ordering::Release);
+            Ok(())
+        })
+    }
+    pub(super) fn put_record(
+        &self,
+        pool: &Pool,
+        k: &[u8],
+        old: bool,
+        v: Option<&[u8]>,
+        ghost: bool,
+    ) -> io::Result<()> {
         if !node::legal(k, v.unwrap_or_default()) {
             return Err(io::Error::other("record exceeds Lean page capacity"));
         }
@@ -175,6 +246,9 @@ impl Tree {
                     _ => return Err(io::ErrorKind::NotFound.into()),
                 };
                 if done {
+                    if ghost {
+                        node::mark_ghost(&mut g, pos.expect_err("new ghost"), true);
+                    }
                     g.dirty().store(true, std::sync::atomic::Ordering::Release);
                     return Ok(());
                 }
@@ -191,6 +265,11 @@ impl Tree {
                 node::remove(&mut after, pos.unwrap());
                 drop(g);
                 return self.rebalance(pool, p, trail, after);
+            }
+            let mut ghosts = node::ghost_keys(&g);
+            ghosts.retain(|key| key.as_slice() != k);
+            if ghost {
+                ghosts.push(k.to_vec());
             }
             let v = v.unwrap().to_vec();
             match pos {
@@ -265,6 +344,9 @@ impl Tree {
             if !fresh.is_empty() {
                 assert_eq!(cont.inc_page_count(fresh.len()), base as usize)
             }
+            for (_, image) in &mut writes {
+                node::restore_ghosts(image, &ghosts);
+            }
             pool.publish(self.c, &self.root, &writes, &fresh, &[]);
             Ok(())
         })
@@ -321,12 +403,17 @@ impl Tree {
             } else {
                 0
             };
-            let Some(merged) = node::image(pid, level, node::low(a), node::high(b), &rows, upper)
+            let Some(mut merged) =
+                node::image(pid, level, node::low(a), node::high(b), &rows, upper)
             else {
                 writes.push((page.id, after));
                 keep.push(page);
                 break;
             };
+            if level == 0 {
+                node::restore_ghosts(&mut merged, &node::ghost_keys(a));
+                node::restore_ghosts(&mut merged, &node::ghost_keys(b));
+            }
             let (a, b) = if i == left {
                 (page, peer)
             } else {

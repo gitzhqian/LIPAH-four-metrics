@@ -29,7 +29,9 @@ for entry in zero-on:bp_clock,zero_backend,no_bp_hint,no_tree_hint hash:bp_clock
     envargs+=(LIPAH_BACKEND=zero ZERO_SWIZZLE=1 ZERO_CREATE=1 ZERO_BUFFER_MIB=96 ZERO_LOAD_WAL=0 LIPAH_ZERO_TPCC_DIRTY=1 "ZERO_DB_DIR=$db")
   fi
   cfg=$(env "${envargs[@]}" "$exe" --print-profile-config)
-  [[ $cfg == "tpcc_build page_size_bytes=4096 backend=$b cc=lipah_unified_nowait_2pl_v1 schema=baseline" ]] || { echo "配置错误 $cfg" >&2; exit 1; }
+  cc=lipah_native_nowait_2pl_v1
+  [[ $b != zero-on ]] || cc=lipah_unified_nowait_2pl_v1
+  [[ $cfg == "tpcc_build page_size_bytes=4096 backend=$b cc=$cc schema=baseline" ]] || { echo "配置错误 $cfg" >&2; exit 1; }
   sha256sum "$exe" "bin/$b/ycsb" >>"$tmp/hashes"
 done
 mv -- "$tmp/hashes" verified-binaries.sha256

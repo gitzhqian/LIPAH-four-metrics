@@ -3,6 +3,8 @@ pub mod lean;
 #[cfg(feature = "bp_array")]
 mod array_page_map;
 mod buffer_pool;
+#[cfg(feature = "hash_spin")]
+mod hash_spin;
 mod buffer_pool_clock;
 mod eviction_policy;
 mod frame_guards;

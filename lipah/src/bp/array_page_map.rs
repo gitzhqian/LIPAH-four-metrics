@@ -20,7 +20,7 @@ type SegmentKey = (ContainerKey, u32);
 struct Segment {
     slots: [AtomicU32; SEGMENT_SIZE],
     #[cfg(feature="pt_page_access")]
-    seen: [AtomicU64; SEGMENT_SIZE/64],
+    seen: Option<[AtomicU64; SEGMENT_SIZE/64]>,
 }
 impl std::ops::Deref for Segment {
     type Target=[AtomicU32; SEGMENT_SIZE];
@@ -43,34 +43,28 @@ pub(super) struct ArrayPageMap {
     segments: DashMap<SegmentKey, Arc<Segment>>,
     #[cfg(feature="pt_page_access")]
     ever: AtomicU64,
-}
-
-pub(super) struct ArraySlot {
-    segment: Arc<Segment>,
-    index: usize,
-}
-
-impl ArraySlot {
-    pub(super) fn compare_exchange(&self, old: u32, new: u32) -> Result<u32, u32> {
-        self.segment[self.index].compare_exchange(old, new, Ordering::AcqRel, Ordering::Acquire)
-    }
-
-    pub(super) fn store(&self, value: u32) {
-        self.segment[self.index].store(value, Ordering::Release);
-    }
+    #[cfg(feature="pt_page_access")]
+    track_seen: bool,
 }
 
 impl ArrayPageMap {
-    pub(super) fn publish_space_slot(&self,key:PageKey,frame:u32) {
-        let slot=self.slot(key);
-        #[cfg(feature="pt_page_access")]
-        {
-            let bit=1u64<<(slot.index%64);
-            if slot.segment.seen[slot.index/64].fetch_or(bit,Ordering::Relaxed)&bit==0 {
-                self.ever.fetch_add(1,Ordering::Relaxed);
+    pub(super) fn claim_empty(&self, key: PageKey) -> Result<u32, u32> {
+        self.with_mapping_slot(key, true, |segment, index| {
+            segment[index].compare_exchange(EMPTY, LOADING, Ordering::AcqRel, Ordering::Acquire)
+        }).expect("a creating lookup always supplies a slot")
+    }
+
+    pub(super) fn publish_space_slot(&self, key: PageKey, frame: u32) {
+        self.with_mapping_slot(key, true, |segment, index| {
+            #[cfg(feature = "pt_page_access")]
+            if let Some(seen) = &segment.seen {
+                let bit = 1u64 << (index % 64);
+                if seen[index / 64].fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+                    self.ever.fetch_add(1, Ordering::Relaxed);
+                }
             }
-        }
-        slot.store(frame);
+            segment[index].store(frame, Ordering::Release);
+        }).expect("a creating lookup always supplies a slot");
     }
 #[cfg(feature="pt_page_access")]
     pub(super) fn space_counts(&self,s:&mut pt::Space) {
@@ -88,6 +82,8 @@ impl ArrayPageMap {
             segments: DashMap::new(),
             #[cfg(feature="pt_page_access")]
             ever:AtomicU64::new(0),
+            #[cfg(feature="pt_page_access")]
+            track_seen: std::env::var("TPCC_PAGE_STATS").as_deref() != Ok("off"),
         }
     }
 
@@ -133,18 +129,31 @@ impl ArrayPageMap {
         self.with_cached(key, Arc::clone).or_else(|| self.lookup_segment(key))
     }
 
-    pub(super) fn slot(&self, key: PageKey) -> ArraySlot {
+    // Charge directory lookup, TLS entry replacement and owned Arc acquisition
+    // and release to Reference. Only the nested slot update belongs to Mapping.
+    fn with_mapping_slot<R>(&self, key: PageKey, create: bool,
+                            update: impl FnOnce(&Segment, usize) -> R) -> Option<R> {
         let (group, index) = Self::split_key(key);
-        let segment = self.find_segment(group).unwrap_or_else(|| {
-            let _allocate=pt::time_phase(pt::Phase::Alloc);
-            let entry = directory_entry(&self.segments, group)
-                .or_insert_with(|| Arc::new(Segment {slots:std::array::from_fn(|_| AtomicU32::new(EMPTY)),
-                #[cfg(feature="pt_page_access")] seen:std::array::from_fn(|_|AtomicU64::new(0))}));
-            let segment = Arc::clone(entry.value());
-            self.cache_segment(group, &segment);
-            segment
-        });
-        ArraySlot { segment, index }
+        let _reference = pt::time_phase(pt::Phase::CalicoReference);
+        let segment = match self.find_segment(group) {
+            Some(segment) => segment,
+            None if create => {
+                let entry = directory_entry(&self.segments, group).or_insert_with(|| {
+                    let _alloc = pt::time_phase(pt::Phase::Alloc);
+                    Arc::new(Segment {
+                        slots: std::array::from_fn(|_| AtomicU32::new(EMPTY)),
+                        #[cfg(feature = "pt_page_access")]
+                        seen: self.track_seen.then(|| std::array::from_fn(|_| AtomicU64::new(0))),
+                    })
+                });
+                let segment = Arc::clone(entry.value());
+                self.cache_segment(group, &segment);
+                segment
+            }
+            None => return None,
+        };
+        let _mapping = pt::time_phase(pt::Phase::Mapping);
+        Some(update(&segment, index))
     }
 
     pub(super) fn get(&self, key: PageKey) -> Option<u32> {
@@ -157,20 +166,21 @@ impl ArrayPageMap {
         };
         let frame = match self.with_cached(group, read_slot) {
             Some(frame) => frame,
-            None => read_slot(&self.lookup_segment(group)?),
+            None => {
+                let _reference = pt::time_phase(pt::Phase::CalicoReference);
+                let segment = self.lookup_segment(group)?;
+                let _translation = pt::time_phase(pt::Phase::Translation);
+                read_slot(&segment)
+            }
         };
         (frame < LOADING).then_some(frame)
     }
 
     pub(super) fn remove_if(&self, key: PageKey, frame: u32) -> bool {
         let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
-        let (group, index) = Self::split_key(key);
-        frame != EMPTY
-            && self.find_segment(group).is_some_and(|segment| {
-                ArraySlot { segment, index }
-                    .compare_exchange(frame, EMPTY)
-                    .is_ok()
-            })
+        frame != EMPTY && self.with_mapping_slot(key, false, |segment, index| {
+            segment[index].compare_exchange(frame, EMPTY, Ordering::AcqRel, Ordering::Acquire).is_ok()
+        }).unwrap_or(false)
     }
 
     // Quiesce updates when a consistent snapshot across segments is required.
@@ -197,6 +207,26 @@ impl ArrayPageMap {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "pt_page_access")]
+    #[test]
+    fn optional_seen_history_does_not_change_mapping() {
+        for track in [false, true] {
+            let mut map = ArrayPageMap::new();
+            map.track_seen = track;
+            let key = PageKey::new(ContainerKey::new(0, 1), 12);
+            for frame in [5, 6] {
+                assert_eq!(map.claim_empty(key), Ok(EMPTY));
+                map.publish_space_slot(key, frame);
+                assert_eq!(map.get(key), Some(frame));
+                assert!(map.remove_if(key, frame));
+            }
+            let segment = map.lookup_segment(ArrayPageMap::split_key(key).0).unwrap();
+            assert_eq!(segment.seen.as_ref().map(|s| s[0].load(Ordering::Relaxed)),
+                       track.then_some(1 << 12));
+            assert_eq!(map.ever.load(Ordering::Relaxed), u64::from(track));
+        }
+    }
+
     #[test]
     fn sparse_groups_and_container_prefixes_are_independent() {
         let map = ArrayPageMap::new();
@@ -209,10 +239,9 @@ mod tests {
         ];
         for (i, key) in keys.into_iter().enumerate() {
             assert_eq!(map.get(key), None);
-            let slot = map.slot(key);
-            assert_eq!(slot.compare_exchange(EMPTY, LOADING), Ok(EMPTY));
+            assert_eq!(map.claim_empty(key), Ok(EMPTY));
             assert_eq!(map.get(key), None);
-            slot.store(i as u32);
+            map.publish_space_slot(key, i as u32);
         }
         for (i, key) in keys.into_iter().enumerate() {
             assert_eq!(map.get(key), Some(i as u32));

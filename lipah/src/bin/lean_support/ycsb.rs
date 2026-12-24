@@ -8,10 +8,7 @@ fn run_lean_ycsb(
     catalog: Option<&Path>,
     profile: Option<&Path>,
 ) {
-    use fbtree::{
-        bp::lean::{space, LeanStore},
-        txn_storage::unified::Unified,
-    };
+    use fbtree::bp::lean::{space, LeanStore};
     let frames = buffer_pool_frames(config);
     let create = phase != Phase::Run;
     let mut raw = LeanStore::open(path, frames, mode, create, true).expect("open Lean YCSB");
@@ -44,9 +41,9 @@ fn run_lean_ycsb(
         w.flush().unwrap();
         return;
     }
-    let storage = Unified::new(raw);
+    let storage = raw;
     let tables = ycsb_open_tables(&storage);
-    let index = storage.physical();
+    let index = &storage;
     let txn_only = std::env::var("LEAN_PROFILE").as_deref() == Ok("txn");
     run_benchmark(config, &storage, &tables, || {
         if let Some(dir) = profile {

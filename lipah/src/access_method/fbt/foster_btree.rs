@@ -611,8 +611,12 @@ fn is_large(page: &Page) -> bool {
 
 // Conventional must traverse the index even if another backend populated
 // the optional sibling hint in a shared native snapshot.
-const CONVENTIONAL_SCAN: bool = cfg!(all(feature = "bp_clock", feature = "no_tree_hint",
-    feature = "no_bp_hint", not(any(feature = "bp_array", feature = "zero_backend"))));
+const CONVENTIONAL_SCAN: bool = cfg!(feature = "no_tree_hint");
+
+#[inline]
+fn scan_sibling(page: &Page) -> (u32, u32) {
+    if CONVENTIONAL_SCAN { (u32::MAX, u32::MAX) } else { page.sibling_address() }
+}
 
 /// A struct that defines the value stored in the inner page of the foster btree.
 pub(crate) struct InnerVal {
@@ -622,7 +626,7 @@ pub(crate) struct InnerVal {
 
 impl InnerVal {
     pub fn new_with_frame_id(page_id: PageId, frame_id: u32) -> Self {
-        InnerVal { page_id, frame_id }
+        InnerVal { page_id, frame_id: if cfg!(feature = "no_bp_hint") { u32::MAX } else { frame_id } }
     }
 
     pub fn to_bytes(&self) -> [u8; 8] {
@@ -641,7 +645,7 @@ impl InnerVal {
         let mut frame_id_bytes = [0; 4];
         frame_id_bytes.copy_from_slice(&bytes[4..8]);
         let frame_id = u32::from_be_bytes(frame_id_bytes);
-        InnerVal { page_id, frame_id }
+        InnerVal { page_id, frame_id: if cfg!(feature = "no_bp_hint") { u32::MAX } else { frame_id } }
     }
 }
 
@@ -2504,6 +2508,11 @@ pub struct FosterBtreeCursor<T: MemPool> {
 }
 
 impl<T: MemPool> FosterBtreeCursor<T> {
+    pub(crate) fn close(&mut self) {
+        self.current_leaf_page = None;
+        self.finished = true;
+    }
+
     pub fn is_finished(&self) -> bool {
         self.finished
     }
@@ -2749,7 +2758,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
             // Prefetch the next page while we process this one.
             // Use sibling hint if available; otherwise foster child.
             {
-                let (pf_page_id, pf_frame_id) = leaf_page.sibling_address();
+                let (pf_page_id, pf_frame_id) = scan_sibling(&leaf_page);
                 if pf_page_id != u32::MAX {
                     let pf_key =
                         PageFrameKey::new_with_frame_id(self.btree.c_key, pf_page_id, pf_frame_id);
@@ -2799,7 +2808,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
             }
 
             // Transition to next leaf via sibling hint or parent traversal.
-            let (sib_page_id, sib_frame_id) = leaf_page.sibling_address();
+            let (sib_page_id, sib_frame_id) = scan_sibling(&leaf_page);
             let old_page_id = leaf_page.get_id();
             let old_frame_id = leaf_page.frame_id();
             drop(leaf_page);
@@ -2855,7 +2864,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
 
             // Prefetch the next page.
             {
-                let (pf_page_id, pf_frame_id) = leaf_page.sibling_address();
+                let (pf_page_id, pf_frame_id) = scan_sibling(&leaf_page);
                 if pf_page_id != u32::MAX {
                     let pf_key =
                         PageFrameKey::new_with_frame_id(self.btree.c_key, pf_page_id, pf_frame_id);
@@ -2876,7 +2885,11 @@ impl<T: MemPool> FosterBtreeCursor<T> {
                 count += 1;
                 self.current_slot_id += 1;
                 if !f(key, val, ptr) {
+                    // Resume correctly even when the callback stopped on the last
+                    // data slot of a leaf. The fence itself is never a tuple.
+                    self.current_slot_id -= 1;
                     self.current_leaf_page = Some(leaf_page);
+                    self.go_to_next_kv();
                     #[cfg(feature = "timer")]
                     {
                         self.scan_timers.tuples_scanned += count;
@@ -2902,7 +2915,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
                 break 'outer;
             }
 
-            let (sib_page_id, sib_frame_id) = leaf_page.sibling_address();
+            let (sib_page_id, sib_frame_id) = scan_sibling(&leaf_page);
             let old_page_id = leaf_page.get_id();
             let old_frame_id = leaf_page.frame_id();
             drop(leaf_page);
@@ -2963,7 +2976,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
 
             // Prefetch the next page.
             {
-                let (pf_page_id, pf_frame_id) = leaf_page.sibling_address();
+                let (pf_page_id, pf_frame_id) = scan_sibling(&leaf_page);
                 if pf_page_id != u32::MAX {
                     let pf_key =
                         PageFrameKey::new_with_frame_id(self.btree.c_key, pf_page_id, pf_frame_id);
@@ -3008,7 +3021,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
                 continue 'outer;
             }
 
-            let (sib_page_id, sib_frame_id) = leaf_page.sibling_address();
+            let (sib_page_id, sib_frame_id) = scan_sibling(&leaf_page);
             let old_page_id = leaf_page.get_id();
             let old_frame_id = leaf_page.frame_id();
             drop(leaf_page);
@@ -3108,7 +3121,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
                     #[cfg(feature = "timer")]
                     let t = Instant::now();
                     let (page_id, frame_id) = (leaf_page.get_id(), leaf_page.frame_id());
-                    let (sib_page_id, sib_frame_id) = leaf_page.sibling_address();
+                    let (sib_page_id, sib_frame_id) = scan_sibling(&leaf_page);
                     drop(leaf_page);
 
                     // Try LIPAH-style sibling hint for O(1) leaf transition.
@@ -3226,10 +3239,8 @@ impl<T: MemPool> FosterBtreeCursor<T> {
         next_page_id: PageId,
         next_frame_id: u32,
     ) {
-        let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
-        if CONVENTIONAL_SCAN {
-            return;
-        }
+        if CONVENTIONAL_SCAN { return; }
+        let _cost_referenceupdate = pt::time_phase(pt::Phase::Reference);
         let old_key = PageFrameKey::new_with_frame_id(self.btree.c_key, old_page_id, old_frame_id);
         if !self.btree.mem_pool.is_in_mem(old_key) {
             return;

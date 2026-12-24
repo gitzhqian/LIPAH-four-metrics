@@ -197,7 +197,7 @@ patch('lipah/src/bin/tpcc_page_profile.rs',[
             storage.verify_finished();
             let path = args.profile().with_extension("warm-catalog.csv");
             let mut writer = create_writer(&path)?;
-            storage.physical().write_page_access_catalog(&mut writer)?;
+            storage.write_page_access_catalog(&mut writer)?;
             writer.flush()?;
             bp.start_frame_use_profile();
             path

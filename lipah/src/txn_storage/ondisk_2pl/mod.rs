@@ -1,3 +1,5 @@
+pub(crate) mod native;
+use native::FosterTable;
 use std::cell::UnsafeCell;
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -379,7 +381,7 @@ impl NoWaitTxn {
     /// Get or create the ReadWriteSet for a container.
     /// Returns a reference with stable address (Box ensures heap allocation).
     /// Safe because: single-threaded txn access, entries are never removed.
-    fn get_or_create_rwset(&self, c_id: ContainerId) -> &ReadWriteSet {
+    pub(crate) fn get_or_create_rwset(&self, c_id: ContainerId) -> &ReadWriteSet {
         let rwset_all = unsafe { &mut *self.rwset.get() };
         rwset_all
             .entry(c_id)
@@ -401,57 +403,7 @@ impl NoWaitTxn {
         key: K,
         hint: Option<RecordHandle>,
     ) -> Result<(Vec<u8>, RecordHandle), TxnStorageStatus> {
-        let c_id = ps.c_id;
-        let rwset = self.get_or_create_rwset(c_id);
-
-        if let Some(e) = rwset.get_mut(key.as_ref()) {
-            match e {
-                RWEntry::Read(_, pa) => {
-                    // Prioritize the hint in rwset over the hint from the caller.
-                    let storage = &ps.btree;
-                    let page = storage.traverse_to_leaf_for_read_with_hint(
-                        key.as_ref(),
-                        Some(record_handle_to_pf_key(&pa, c_id)),
-                    );
-                    let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key.as_ref())) - 1;
-                    if slot_id == 0 || page.get_raw_key(slot_id) != key.as_ref() {
-                        // Lower fence or non-existent key
-                        panic!("Key should exist in storage if it is in rwset")
-                    } else {
-                        // Update the physical address
-                        let new_pa = RecordHandle::new(page.get_id(), page.frame_id());
-                        e.update_physical_address(new_pa.clone());
-                        Ok((page.get_val(slot_id).to_vec(), new_pa))
-                    }
-                }
-                RWEntry::Update(_, pa, value) | RWEntry::Insert(_, pa, value) => {
-                    Ok((value.clone(), pa.clone()))
-                }
-                RWEntry::Delete(_, _) => Err(TxnStorageStatus::KeyNotFound),
-            }
-        } else {
-            // Find from index
-            let storage = &ps.btree;
-            let locktable = &ps.locktable;
-            let page = storage.traverse_to_leaf_for_read_with_hint(
-                key.as_ref(),
-                hint.map(|h| record_handle_to_pf_key(&h, c_id)),
-            );
-            let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key.as_ref())) - 1;
-            if slot_id == 0 || page.get_raw_key(slot_id) != key.as_ref() {
-                // Lower fence or non-existent key
-                Err(TxnStorageStatus::KeyNotFound)
-            } else {
-                // Lock the key
-                if !locktable.try_shared(key.as_ref().to_vec()) {
-                    return Err(TxnStorageStatus::TxnConflict);
-                }
-                // Insert into rwset
-                let new_pa = RecordHandle::new(page.get_id(), page.frame_id());
-                rwset.insert(key.as_ref().to_vec(), RWEntry::Read(false, new_pa.clone()));
-                Ok((page.get_val(slot_id).to_vec(), new_pa))
-            }
-        }
+        self.native_read(&FosterTable::from(ps), key.as_ref(), hint)
     }
 
     pub fn insert<M: MemPool, K: AsRef<[u8]>, V: AsRef<[u8]>>(
@@ -461,116 +413,7 @@ impl NoWaitTxn {
         value: V,
         hint: Option<RecordHandle>,
     ) -> Result<RecordHandle, TxnStorageStatus> {
-        // Get from rwset or insert a new entry
-        let c_id = ps.c_id;
-        let rwset = self.get_or_create_rwset(c_id);
-        if let Some(e) = rwset.get_mut(key.as_ref()) {
-            match e {
-                RWEntry::Read(_, _) | RWEntry::Update(_, _, _) | RWEntry::Insert(_, _, _) => {
-                    Err(TxnStorageStatus::KeyExists)
-                }
-                RWEntry::Delete(inserted_as_ghost, pa) => {
-                    let pa = pa.clone();
-                    *e = RWEntry::Update(*inserted_as_ghost, pa.clone(), value.as_ref().to_vec());
-                    Ok(pa)
-                }
-            }
-        } else {
-            // Find from index
-            let storage = &ps.btree;
-            let locktable = &ps.locktable;
-            let mut page = storage.traverse_to_leaf_for_write_with_hint(
-                key.as_ref(),
-                hint.map(|h| record_handle_to_pf_key(&h, c_id)),
-            );
-            let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key.as_ref())) - 1;
-            if slot_id == 0 || page.get_raw_key(slot_id) != key.as_ref() {
-                // Lower fence or non-existent key
-                let next_key_slot_id = slot_id + 1; // This exists because of the upper fence
-                let next_key = page.get_raw_key(next_key_slot_id).to_vec();
-                // Lock the next key and then this key. The next_key might be infty which will be mapped to [].
-                // The smallest key (-infty) is also mapped to [] but it should not be a problem if
-                // we never lock the smallest key.
-                //
-                // First, check if next_key is in read-write set.
-                // Case1. Next key is in rwset and is READ
-                // => Upgrade next-key lock to write lock and then lock this key. Downgrade next-key lock after inserting this key.
-                // Case2. Next key is in rwset and not READ
-                // => Next-key is already locked. Lock this key and insert this key.
-                // Case3. Next key is not in rwset
-                // => Lock the next key and then this key. Insert this key and then release the next-key lock.
-                match rwset.get(&next_key) {
-                    Some(RWEntry::Read(_, _)) => {
-                        // Upgrade next-key lock to write lock
-                        if !locktable.try_upgrade(next_key.to_vec()) {
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Lock this key
-                        if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                            locktable.downgrade(&next_key); // Downgrade the next key lock
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Insert the key-value as ghost record
-                        storage.insert_at_slot_or_split(
-                            &mut page,
-                            slot_id + 1,
-                            key.as_ref(),
-                            value.as_ref(),
-                            true,
-                        );
-
-                        // Downgrade the next key lock
-                        locktable.downgrade(&next_key);
-                    }
-                    Some(_) => {
-                        // Lock this key
-                        if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Insert the key-value as ghost record
-                        storage.insert_at_slot_or_split(
-                            &mut page,
-                            slot_id + 1,
-                            key.as_ref(),
-                            value.as_ref(),
-                            true,
-                        );
-                    }
-                    None => {
-                        // Lock the next key
-                        if !locktable.try_exclusive(next_key.to_vec()) {
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Lock this key
-                        if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                            locktable.release_exclusive(next_key.to_vec());
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-
-                        // Insert the key-value as ghost record
-                        storage.insert_at_slot_or_split(
-                            &mut page,
-                            slot_id + 1,
-                            key.as_ref(),
-                            value.as_ref(),
-                            true,
-                        );
-
-                        // Release the next key lock
-                        locktable.release_exclusive(next_key.to_vec());
-                    }
-                }
-                // Insert this key into rwset
-                let new_pa = RecordHandle::new(page.get_id(), page.frame_id());
-                rwset.insert(
-                    key.as_ref().to_vec(),
-                    RWEntry::Insert(true, new_pa.clone(), value.as_ref().to_vec()),
-                );
-                Ok(new_pa)
-            } else {
-                Err(TxnStorageStatus::KeyExists)
-            }
-        }
+        self.native_insert(&FosterTable::from(ps), key.as_ref(), value.as_ref(), hint)
     }
 
     pub fn insert_secondary<M: MemPool, K: AsRef<[u8]>, V: AsRef<[u8]>>(
@@ -580,116 +423,7 @@ impl NoWaitTxn {
         value: V,
         hint: Option<RecordHandle>,
     ) -> Result<RecordHandle, TxnStorageStatus> {
-        // Get from rwset or insert a new entry
-        let c_id = ss.c_id;
-        let rwset = self.get_or_create_rwset(c_id);
-        if let Some(e) = rwset.get_mut(key.as_ref()) {
-            match e {
-                RWEntry::Read(_, _) | RWEntry::Update(_, _, _) | RWEntry::Insert(_, _, _) => {
-                    Err(TxnStorageStatus::KeyExists)
-                }
-                RWEntry::Delete(inserted_as_ghost, pa) => {
-                    let pa = pa.clone();
-                    *e = RWEntry::Update(*inserted_as_ghost, pa.clone(), value.as_ref().to_vec());
-                    Ok(pa)
-                }
-            }
-        } else {
-            // Find from index
-            let storage = &ss.btree;
-            let locktable = &ss.locktable;
-            let mut page = storage.traverse_to_leaf_for_write_with_hint(
-                key.as_ref(),
-                hint.map(|h| record_handle_to_pf_key(&h, c_id)),
-            );
-            let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key.as_ref())) - 1;
-            if slot_id == 0 || page.get_raw_key(slot_id) != key.as_ref() {
-                // Lower fence or non-existent key
-                let next_key_slot_id = slot_id + 1; // This exists because of the upper fence
-                let next_key = page.get_raw_key(next_key_slot_id).to_vec();
-                // Lock the next key and then this key. The next_key might be infty which will be mapped to [].
-                // The smallest key (-infty) is also mapped to [] but it should not be a problem if
-                // we never lock the smallest key.
-                //
-                // First, check if next_key is in read-write set.
-                // Case1. Next key is in rwset and is READ
-                // => Upgrade next-key lock to write lock and then lock this key. Downgrade next-key lock after inserting this key.
-                // Case2. Next key is in rwset and not READ
-                // => Next-key is already locked. Lock this key and insert this key.
-                // Case3. Next key is not in rwset
-                // => Lock the next key and then this key. Insert this key and then release the next-key lock.
-                match rwset.get(&next_key) {
-                    Some(RWEntry::Read(_, _)) => {
-                        // Upgrade next-key lock to write lock
-                        if !locktable.try_upgrade(next_key.to_vec()) {
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Lock this key
-                        if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                            locktable.downgrade(&next_key); // Downgrade the next key lock
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Insert the key-value as ghost record
-                        storage.insert_at_slot_or_split(
-                            &mut page,
-                            slot_id + 1,
-                            key.as_ref(),
-                            value.as_ref(),
-                            true,
-                        );
-
-                        // Downgrade the next key lock
-                        locktable.downgrade(&next_key);
-                    }
-                    Some(_) => {
-                        // Lock this key
-                        if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Insert the key-value as ghost record
-                        storage.insert_at_slot_or_split(
-                            &mut page,
-                            slot_id + 1,
-                            key.as_ref(),
-                            value.as_ref(),
-                            true,
-                        );
-                    }
-                    None => {
-                        // Lock the next key
-                        if !locktable.try_exclusive(next_key.to_vec()) {
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-                        // Lock this key
-                        if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                            locktable.release_exclusive(next_key.to_vec());
-                            return Err(TxnStorageStatus::TxnConflict);
-                        }
-
-                        // Insert the key-value as ghost record
-                        storage.insert_at_slot_or_split(
-                            &mut page,
-                            slot_id + 1,
-                            key.as_ref(),
-                            value.as_ref(),
-                            true,
-                        );
-
-                        // Release the next key lock
-                        locktable.release_exclusive(next_key.to_vec());
-                    }
-                }
-                // Insert this key into rwset
-                let new_pa = RecordHandle::new(page.get_id(), page.frame_id());
-                rwset.insert(
-                    key.as_ref().to_vec(),
-                    RWEntry::Insert(true, new_pa.clone(), value.as_ref().to_vec()),
-                );
-                Ok(new_pa)
-            } else {
-                Err(TxnStorageStatus::KeyExists)
-            }
-        }
+        self.native_insert(&FosterTable::from(ss), key.as_ref(), value.as_ref(), hint)
     }
 
     pub fn update<M: MemPool, K: AsRef<[u8]>, V: AsRef<[u8]>>(
@@ -699,59 +433,7 @@ impl NoWaitTxn {
         value: V,
         hint: Option<RecordHandle>,
     ) -> Result<RecordHandle, TxnStorageStatus> {
-        let c_id = ps.c_id;
-        let rwset = self.get_or_create_rwset(c_id);
-        if let Some(e) = rwset.get_mut(key.as_ref()) {
-            match e {
-                RWEntry::Read(inserted_as_ghost, pa) => {
-                    // Upgrade lock
-                    let locktable = &ps.locktable;
-                    if !locktable.try_upgrade(key.as_ref().to_vec()) {
-                        return Err(TxnStorageStatus::TxnConflict);
-                    }
-                    // Insert UPDATE entry into rwset
-                    let pa = pa.clone();
-                    *e = RWEntry::Update(*inserted_as_ghost, pa.clone(), value.as_ref().to_vec());
-                    Ok(pa)
-                }
-                RWEntry::Update(_, pa, _) => {
-                    let pa = pa.clone();
-                    e.update_value(value.as_ref().to_vec());
-                    Ok(pa)
-                }
-                RWEntry::Insert(inserted_as_ghost, pa, _) => {
-                    // Insert UPDATE entry into rwset
-                    let pa = pa.clone();
-                    *e = RWEntry::Update(*inserted_as_ghost, pa.clone(), value.as_ref().to_vec());
-                    Ok(pa)
-                }
-                RWEntry::Delete(..) => Err(TxnStorageStatus::KeyNotFound),
-            }
-        } else {
-            // Abort if not found in index
-            let storage = &ps.btree;
-            let locktable = &ps.locktable;
-            let page = storage.traverse_to_leaf_for_read_with_hint(
-                key.as_ref(),
-                hint.map(|h| record_handle_to_pf_key(&h, c_id)),
-            );
-            let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key.as_ref())) - 1;
-            if slot_id == 0 || page.get_raw_key(slot_id) != key.as_ref() {
-                Err(TxnStorageStatus::KeyNotFound)
-            } else {
-                // Lock the key
-                if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                    return Err(TxnStorageStatus::TxnConflict);
-                }
-                // Insert into rwset
-                let new_pa = RecordHandle::new(page.get_id(), page.frame_id());
-                rwset.insert(
-                    key.as_ref().to_vec(),
-                    RWEntry::Update(false, new_pa.clone(), value.as_ref().to_vec()),
-                );
-                Ok(new_pa)
-            }
-        }
+        self.native_change(&FosterTable::from(ps), key.as_ref(), Some(value.as_ref()), hint)
     }
 
     pub fn delete<M: MemPool, K: AsRef<[u8]>>(
@@ -760,56 +442,7 @@ impl NoWaitTxn {
         key: K,
         hint: Option<RecordHandle>,
     ) -> Result<RecordHandle, TxnStorageStatus> {
-        let c_id = ps.c_id;
-        let rwset = self.get_or_create_rwset(c_id);
-        if let Some(e) = rwset.get_mut(key.as_ref()) {
-            match e {
-                RWEntry::Read(inserted_as_ghost, pa) => {
-                    // Upgrade lock
-                    let locktable = &ps.locktable;
-                    if !locktable.try_upgrade(key.as_ref().to_vec()) {
-                        return Err(TxnStorageStatus::TxnConflict);
-                    }
-                    // Insert DELETE entry into rwset
-                    let pa = pa.clone();
-                    *e = RWEntry::Delete(*inserted_as_ghost, pa.clone());
-                    Ok(pa)
-                }
-                RWEntry::Update(inserted_as_ghost, pa, _)
-                | RWEntry::Insert(inserted_as_ghost, pa, _) => {
-                    // Insert DELETE entry into rwset.
-                    // This should physically delete the record from storage on commit.
-                    let pa = pa.clone();
-                    *e = RWEntry::Delete(*inserted_as_ghost, pa.clone());
-                    Ok(pa)
-                }
-                RWEntry::Delete(..) => Err(TxnStorageStatus::KeyNotFound),
-            }
-        } else {
-            // Abort if not found in index
-            let storage = &ps.btree;
-            let locktable = &ps.locktable;
-            let page = storage.traverse_to_leaf_for_read_with_hint(
-                key.as_ref(),
-                hint.map(|h| record_handle_to_pf_key(&h, c_id)),
-            );
-            let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key.as_ref())) - 1;
-            if slot_id == 0 || page.get_raw_key(slot_id) != key.as_ref() {
-                Err(TxnStorageStatus::KeyNotFound)
-            } else {
-                // Lock the key
-                if !locktable.try_exclusive(key.as_ref().to_vec()) {
-                    return Err(TxnStorageStatus::TxnConflict);
-                }
-                // Insert into rwset
-                let new_pa = RecordHandle::new(page.get_id(), page.frame_id());
-                rwset.insert(
-                    key.as_ref().to_vec(),
-                    RWEntry::Delete(false, new_pa.clone()),
-                );
-                Ok(new_pa)
-            }
-        }
+        self.native_change(&FosterTable::from(ps), key.as_ref(), None, hint)
     }
 
     #[allow(clippy::type_complexity)]
@@ -840,33 +473,26 @@ impl NoWaitTxn {
                     return Ok(None);
                 }
 
-                let (page_id, frame_id, _) = pi.cursor.get_physical_address();
-                pi.cursor.go_to_next_kv();
-                if let Some(e) = rwset.get_mut(&key) {
-                    e.update_physical_address(RecordHandle::new(page_id, frame_id));
-                    match e {
-                        RWEntry::Read(_, _) => {
-                            return Ok(Some((key, value)));
-                        }
-                        RWEntry::Update(_, _, new_val) | RWEntry::Insert(_, _, new_val) => {
-                            return Ok(Some((key, new_val.clone())));
-                        }
-                        RWEntry::Delete(_, _) => {
-                            continue; // Skip deleted entries
-                        }
+                let (page_id, frame_id, slot_id) = pi.cursor.get_physical_address();
+                let pos = native_position(page_id, frame_id, slot_id);
+                // Acquire the logical lock while the current leaf is still latched.
+                // Advancing may release that latch when moving between leaves.
+                let row = if let Some(entry) = rwset.get_mut(&key) {
+                    entry.update_physical_address(pos);
+                    match entry {
+                        RWEntry::Read(..) => Some((key, value)),
+                        RWEntry::Update(_, _, v) | RWEntry::Insert(_, _, v) => Some((key, v.clone())),
+                        RWEntry::Delete(..) => None,
                     }
                 } else {
-                    // Lock the key
                     if !locktable.try_shared(key.clone()) {
                         return Err(TxnStorageStatus::TxnConflict);
                     }
-                    // Insert into rwset
-                    rwset.insert(
-                        key.clone(),
-                        RWEntry::Read(false, RecordHandle::new(page_id, frame_id)),
-                    );
-                    return Ok(Some((key, value)));
-                }
+                    rwset.insert(key.clone(), RWEntry::Read(false, pos));
+                    Some((key, value))
+                };
+                pi.cursor.go_to_next_kv();
+                if row.is_some() { return Ok(row); }
             } else {
                 // No more entries in the primary index. Lock the &[] key for phantom protection.
                 if rwset.get(&[]).is_none() {
@@ -953,26 +579,19 @@ impl NoWaitTxn {
         // We got the primary key from the secondary index. Now, we need to get the value from the primary index.
         let ps = &si.ss.ps;
         let (p_key, p_hint) = s_value.split_at(s_value.len() - 8);
-        let p_hint = RecordHandle::from_bytes(p_hint);
-        let (p_value, _p_addr) = self.read(ps, p_key, Some(p_hint.clone()))?;
+        let hint = SLOT_HINTS.then(|| RecordHandle::from_bytes(p_hint));
+        let (p_value, _p_addr) = self.read(ps, p_key, hint)?;
         // println!("Hint: {}, Actual: {}", p_hint, p_addr);
         // Rewrite the physical address in the secondary index. The last 8 bytes should be updated with the new physical address.
-        #[cfg(not(feature = "no_tree_hint"))]
-        if {let _v=pt::time_phase(pt::Phase::Validate);p_hint != _p_addr} {
-            let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
-            // Update the physical address in the secondary index
-            // println!("Sec Update From: {}, To: {}", p_hint, p_addr);
-            let new_p_addr = _p_addr.to_bytes();
-            let new_s_val = [p_key, &new_p_addr].concat();
-            if p_hint.page_id != _p_addr.page_id {
-                si.cursor.opportunistic_update(&new_s_val, true);
-                si.page_hint_failed += 1;
-            } else if p_hint.frame_id != _p_addr.frame_id {
-                si.cursor.opportunistic_update(&new_s_val, false);
-                si.frame_hint_failed += 1;
-            }
-        } else {
-            si.hint_worked += 1;
+        if let Some(p_hint) = hint {
+            let stale = { let _v = pt::time_phase(pt::Phase::Validate); p_hint != _p_addr };
+            if stale {
+                let _cost = pt::time_phase(pt::Phase::Reference);
+                let val = [p_key, &_p_addr.to_bytes()].concat();
+                let moved_page = p_hint.page_id != _p_addr.page_id;
+                si.cursor.opportunistic_update(&val, moved_page);
+                if moved_page { si.page_hint_failed += 1; } else { si.frame_hint_failed += 1; }
+            } else { si.hint_worked += 1; }
         }
         si.cursor.go_to_next_kv();
 
@@ -984,95 +603,10 @@ impl NoWaitTxn {
         pss: &PrimaryStorages<M>,
         sss: &SecondaryStorages<M>,
     ) -> Result<(), TxnStorageStatus> {
-        // Release read locks first
-        log_info!("NO-WAIT-TXN: Committing transaction");
-        log_info!(" 1. Releasing read locks");
-        for (c_id, rwset) in unsafe { &*self.rwset.get() } {
-            let locktable = match pss.get(*c_id) {
-                Some(ps) => &ps.locktable,
-                None => {
-                    let ss = sss.get(*c_id).unwrap(); // unwrap is safe because we only consider updates of secondary storages
-                    &ss.locktable
-                }
-            };
-            for (key, e) in rwset.iter() {
-                match e {
-                    RWEntry::Read(_, _) => {
-                        locktable.release_shared(key.clone());
-                    }
-                    RWEntry::Update(_, _, _) | RWEntry::Insert(_, _, _) | RWEntry::Delete(_, _) => {
-                    }
-                }
-            }
-        }
-
-        // Write
-        log_info!(" 2. Releasing write locks and applying updates");
-        for (c_id, rwset) in unsafe { &*self.rwset.get() } {
-            let (storage, locktable) = match pss.get(*c_id) {
-                Some(ps) => (&ps.btree, &ps.locktable),
-                None => {
-                    let ss = sss.get(*c_id).unwrap(); // unwrap is safe because we only consider updates of secondary storages
-                    (&ss.btree, &ss.locktable)
-                }
-            };
-            for (key, e) in rwset.iter() {
-                match e {
-                    RWEntry::Read(_, _) => {
-                        continue;
-                    }
-                    RWEntry::Update(inserted_as_ghost, pa, value) => {
-                        let mut page = storage.traverse_to_leaf_for_write_with_hint(
-                            key,
-                            Some(record_handle_to_pf_key(&pa, *c_id)),
-                        );
-                        let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;
-                        if slot_id == 0 || page.get_raw_key(slot_id) != key {
-                            panic!("Key: {:?} of container: {} should exist in storage at slot_id: {} if it is in rwset", key, c_id, slot_id);
-                        } else {
-                            // Update the record
-                            if *inserted_as_ghost {
-                                // Insert(g) -[Delete Op]-> Delete(g) -[Insert Op]-> Update(g)
-                                // Update ghost bit
-                                page.unghostify_at(slot_id);
-                            }
-                            storage.update_at_slot_or_split(&mut page, slot_id, key, value);
-                        }
-                    }
-                    RWEntry::Insert(inserted_as_ghost, pa, _) => {
-                        // Insert is always a ghost record insertion
-                        assert!(inserted_as_ghost);
-                        let mut page = storage.traverse_to_leaf_for_write_with_hint(
-                            key,
-                            Some(record_handle_to_pf_key(&pa, *c_id)),
-                        );
-                        let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;
-                        if slot_id == 0 || page.get_raw_key(slot_id) != key {
-                            panic!("Key: {:?} of container: {} should exist in storage at slot_id: {} if it is in rwset", key, c_id, slot_id);
-                        } else {
-                            page.unghostify_at(slot_id);
-                        }
-                    }
-                    RWEntry::Delete(_, pa) => {
-                        let mut page = storage.traverse_to_leaf_for_write_with_hint(
-                            key,
-                            Some(record_handle_to_pf_key(&pa, *c_id)),
-                        );
-                        let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;
-                        if slot_id == 0 || page.get_raw_key(slot_id) != key {
-                            panic!("Key should exist in storage if it is in rwset")
-                        } else {
-                            // Physicall delete the record
-                            page.remove_at(slot_id);
-                        }
-                    }
-                }
-                locktable.release_exclusive(key.clone());
-            }
-        }
-
-        log_info!("  Done committing transaction");
-
+        self.finish_native(|id| match pss.get(id) {
+            Some(ps) => FosterTable::from(ps.as_ref()),
+            None => FosterTable::from(sss.get(id).expect("unknown locked table").as_ref()),
+        }, true);
         Ok(())
     }
 
@@ -1081,43 +615,10 @@ impl NoWaitTxn {
         pss: &PrimaryStorages<M>,
         sss: &SecondaryStorages<M>,
     ) -> Result<(), TxnStorageStatus> {
-        for (c_id, rwset) in unsafe { &*self.rwset.get() } {
-            let (storage, locktable) = match pss.get(*c_id) {
-                Some(ps) => (&ps.btree, &ps.locktable),
-                None => {
-                    let ss = sss.get(*c_id).unwrap();
-                    (&ss.btree, &ss.locktable)
-                }
-            };
-            // Revert failed inserts
-            for (key, e) in rwset.iter() {
-                if e.ghost_inserted() {
-                    let mut page = storage.traverse_to_leaf_for_write_with_hint(
-                        key,
-                        Some(record_handle_to_pf_key(&e.physical_address(), *c_id)),
-                    );
-                    let slot_id = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;
-                    if slot_id == 0 || page.get_raw_key(slot_id) != key {
-                        panic!("Key should exist in storage if it is in rwset")
-                    } else {
-                        page.remove_at(slot_id);
-                    }
-                }
-            }
-
-            // Release locks
-            for (key, e) in rwset.iter() {
-                match e {
-                    RWEntry::Read(_, _) => {
-                        locktable.release_shared(key.clone());
-                    }
-                    RWEntry::Update(_, _, _) | RWEntry::Insert(_, _, _) | RWEntry::Delete(_, _) => {
-                        locktable.release_exclusive(key.clone());
-                    }
-                }
-            }
-        }
-
+        self.finish_native(|id| match pss.get(id) {
+            Some(ps) => FosterTable::from(ps.as_ref()),
+            None => FosterTable::from(sss.get(id).expect("unknown locked table").as_ref()),
+        }, false);
         Ok(())
     }
 }
@@ -1158,7 +659,7 @@ pub struct SecondaryIterator<M: MemPool> {
 
 impl<M: MemPool> SecondaryIterator<M> {
     pub fn new(options: ScanOptions, ss: Arc<SecondaryStorage<M>>) -> Self {
-        let cursor = FosterBtreeCursor::new(&ss.btree, &options.lower_inc, &options.upper_exc);
+        let cursor = FosterBtreeCursor::new(&ss.btree, &options.lower_inc, &[]);
         SecondaryIterator {
             hint_worked: 0,
             page_hint_failed: 0,
@@ -1190,6 +691,14 @@ pub struct NoWaitTxnStorage<M: MemPool> {
 }
 
 impl<M: MemPool> NoWaitTxnStorage<M> {
+    /// Called after all workers have joined, outside the measurement interval.
+    pub fn verify_finished(&self) {
+        let primary = unsafe { &*self.pss.map.get() };
+        let secondary = unsafe { &*self.sss.map.get() };
+        assert!(primary.values().all(|s| s.locktable.is_empty()));
+        assert!(secondary.values().all(|s| s.locktable.is_empty()));
+    }
+
     pub fn new(bp: &Arc<M>) -> Self {
         NoWaitTxnStorage {
             metadata: Arc::new(FosterBtree::new(
@@ -1388,7 +897,7 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
             }
             None => match self.sss.get(c_id) {
                 Some(ss) => {
-                    let value = [value, RecordHandle::default().to_bytes().to_vec()].concat();
+                    let value = secondary_reference(value);
                     ss.btree.insert(&key, &value).unwrap();
                     Ok(())
                 }
@@ -1488,7 +997,7 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
             }
             None => match self.sss.get(c_id) {
                 Some(_ss) => {
-                    let value = [value, RecordHandle::default().to_bytes().to_vec()].concat();
+                    let value = secondary_reference(value);
                     txn.insert_secondary(_ss, key, value, None)?;
                     Ok(())
                 }
@@ -1605,11 +1114,21 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
         match iter {
             KVIterator::Primary(iter) => {
                 let iter = unsafe { &mut *iter.get() };
-                txn.iter_next(iter)
+                let result = txn.iter_next(iter);
+                if result.is_err() || iter.finished {
+                    iter.finished = true;
+                    iter.cursor.close();
+                }
+                result
             }
             KVIterator::Secondary(iter) => {
                 let iter = unsafe { &mut *iter.get() };
-                txn.iter_next_sec(iter)
+                let result = txn.iter_next_sec(iter);
+                if result.is_err() || iter.finished {
+                    iter.finished = true;
+                    iter.cursor.close();
+                }
+                result
             }
         }
     }
@@ -1633,6 +1152,13 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
 
                 let mut count: u64 = 0;
                 let mut err: Option<TxnStorageStatus> = None;
+
+                let mut stopped = false;
+                let mut deliver = |key: &[u8], value: &[u8]| {
+                    count += 1;
+                    stopped = !f(key, value);
+                    !stopped
+                };
 
                 pi.cursor
                     .for_each_with_ptr(|key_bytes, value_bytes, (page_id, frame_id)| {
@@ -1658,12 +1184,10 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
                             match e {
                                 RWEntry::Delete(_, _) => return true, // Skip deleted
                                 RWEntry::Update(_, _, new_val) | RWEntry::Insert(_, _, new_val) => {
-                                    count += 1;
-                                    return f(key_bytes, new_val);
+                                    return deliver(key_bytes, new_val);
                                 }
                                 RWEntry::Read(_, _) => {
-                                    count += 1;
-                                    return f(key_bytes, value_bytes);
+                                    return deliver(key_bytes, value_bytes);
                                 }
                             }
                         }
@@ -1677,12 +1201,11 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
                             key_bytes.to_vec(),
                             RWEntry::Read(false, RecordHandle::new(page_id, frame_id)),
                         );
-                        count += 1;
-                        f(key_bytes, value_bytes)
+                        deliver(key_bytes, value_bytes)
                     });
 
                 // Phantom protection at end of range
-                if err.is_none() && !pi.finished {
+                if err.is_none() && !pi.finished && !stopped {
                     if rwset.get(&[]).is_none() {
                         if !locktable.try_shared(vec![]) {
                             return Err(TxnStorageStatus::TxnConflict);
@@ -1692,143 +1215,22 @@ impl<M: MemPool> TxnStorageTrait for NoWaitTxnStorage<M> {
                     pi.finished = true;
                 }
 
+                if pi.finished || err.is_some() {
+                    pi.finished = true;
+                    pi.cursor.close();
+                }
                 match err {
                     Some(e) => Err(e),
                     None => Ok(count),
                 }
             }
-            KVIterator::Secondary(iter) => {
-                let si = unsafe { &mut *iter.get() };
-                if si.finished {
-                    return Ok(0);
+            KVIterator::Secondary(_) => {
+                let mut count = 0;
+                while let Some((key, value)) = self.iter_next(txn, iter)? {
+                    count += 1;
+                    if !f(&key, &value) { break; }
                 }
-
-                let sec_c_id = si.ss.c_id;
-                let sec_locktable = &si.ss.locktable;
-                let ps = &si.ss.ps;
-                let pri_c_id = ps.c_id;
-                // Pre-create both rwsets so HashMap resizes don't invalidate
-                // the Box<ReadWriteSet> pointer while the closure runs.
-                txn.get_or_create_rwset(sec_c_id);
-                txn.get_or_create_rwset(pri_c_id);
-                let sec_rwset = txn.get_or_create_rwset(sec_c_id);
-
-                let mut count: u64 = 0;
-                let mut err: Option<TxnStorageStatus> = None;
-                let mut stopped = false;
-                let mut repairs: Vec<(u32, [u8; 8])> = Vec::new();
-
-                si.cursor
-                    .for_each_page(|page, start_slot, end_slot, last_page| {
-                        // Phase 1: Prefetch primary pages for the batch.
-                        for slot in start_slot..end_slot {
-                            let s_value_bytes = page.get_val(slot);
-                            if s_value_bytes.len() >= 8 {
-                                let hint = RecordHandle::from_bytes(
-                                    &s_value_bytes[s_value_bytes.len() - 8..],
-                                );
-                                let pfk = record_handle_to_pf_key(&hint, pri_c_id);
-                                let _ = ps.btree.mem_pool.prefetch_page(pfk);
-                            }
-                        }
-
-                        // Phase 2: Process entries — rwset, locking, primary read, user closure.
-                        for slot in start_slot..end_slot {
-                            let s_key_bytes = page.get_raw_key(slot);
-                            let s_value_bytes = page.get_val(slot);
-
-                            // Check sec_rwset for deleted entries
-                            if let Some(e) = sec_rwset.get(s_key_bytes) {
-                                if matches!(e, RWEntry::Delete(_, _)) {
-                                    continue;
-                                }
-                            } else {
-                                if !sec_locktable.try_shared(s_key_bytes.to_vec()) {
-                                    err = Some(TxnStorageStatus::TxnConflict);
-                                    stopped = true;
-                                    break;
-                                }
-                                sec_rwset.insert(
-                                    s_key_bytes.to_vec(),
-                                    RWEntry::Read(false, RecordHandle::default()),
-                                );
-                            }
-
-                            // Extract primary key and hint from secondary value
-                            let (p_key, p_hint_bytes) =
-                                s_value_bytes.split_at(s_value_bytes.len() - 8);
-                            let p_hint = RecordHandle::from_bytes(p_hint_bytes);
-
-                            // Primary read — Box<ReadWriteSet> has stable address
-                            match txn.read(ps, p_key, Some(p_hint.clone())) {
-                                Ok((p_value, p_actual_addr)) => {
-                                    // Queue hint repair if stale
-                                    if p_hint != p_actual_addr {
-                                        repairs.push((slot, p_actual_addr.to_bytes()));
-                                    }
-                                    count += 1;
-                                    if !f(s_key_bytes, &p_value) {
-                                        stopped = true;
-                                        break;
-                                    }
-                                }
-                                Err(e) => {
-                                    err = Some(e);
-                                    stopped = true;
-                                    break;
-                                }
-                            }
-                        }
-
-                        // Phantom protection: lock boundary key on the last page.
-                        if last_page && err.is_none() && !stopped {
-                            let boundary_key = page.get_raw_key(end_slot);
-                            if sec_rwset.get(boundary_key).is_none() {
-                                if !sec_locktable.try_shared(boundary_key.to_vec()) {
-                                    err = Some(TxnStorageStatus::TxnConflict);
-                                    stopped = true;
-                                } else {
-                                    sec_rwset.insert(
-                                        boundary_key.to_vec(),
-                                        RWEntry::Read(false, RecordHandle::default()),
-                                    );
-                                }
-                            }
-                        }
-
-                        // Phase 3: Apply batched hint repairs via single try_upgrade.
-                        let should_continue = !stopped && err.is_none();
-                        if repairs.is_empty() {
-                            return (page, should_continue);
-                        }
-                        let page = match page.try_upgrade(true) {
-                            Ok(mut write_guard) => {
-                                for (slot_id, new_bytes) in repairs.drain(..) {
-                                    let val_len = write_guard.get_val(slot_id).len();
-                                    if val_len >= 8 {
-                                        let s = write_guard.slot_unchecked(slot_id);
-                                        let off =
-                                            s.offset() as usize + s.key_size() as usize + val_len
-                                                - 8;
-                                        write_guard[off..off + 8].copy_from_slice(&new_bytes);
-                                    }
-                                }
-                                write_guard.downgrade()
-                            }
-                            Err(guard) => {
-                                repairs.clear();
-                                guard
-                            }
-                        };
-                        (page, should_continue)
-                    });
-
-                si.finished = true;
-
-                match err {
-                    Some(e) => Err(e),
-                    None => Ok(count),
-                }
+                Ok(count)
             }
         }
     }
@@ -3743,7 +3145,10 @@ mod tests {
             let pri_leaf = ps
                 .btree
                 .traverse_to_leaf_for_read_with_hint(pk.as_bytes(), None);
-            let expected = RecordHandle::new(pri_leaf.get_id(), pri_leaf.frame_id());
+            let expected = if SLOT_HINTS {
+                let slot = pri_leaf.upper_bound_slot_id(&BTreeKey::new(pk.as_bytes())) - 1;
+                native_position(pri_leaf.get_id(), pri_leaf.frame_id(), slot)
+            } else { RecordHandle::default() };
             assert_eq!(
                 repaired_hint, expected,
                 "After repair, hint for {} should point to primary leaf of {}",
@@ -3851,9 +3256,7 @@ mod tests {
     }
 }
 
-// Foster B-tree adapter. Preserve native hint formats and repair policy.
-use super::unified::Physical;
-// Unified TPC-C's secondary value ends with eight bytes shared by native
+// The secondary value ends with eight bytes shared by native
 // snapshots. Keep the full PID. Only the LIPAH adapter tags the frame word;
 // legacy (untagged) hints still work. Always verify the page and record key.
 const SLOT_HINTS: bool = cfg!(all(feature = "bp_clock",
@@ -3862,6 +3265,13 @@ const SLOT_TAG: u32 = 1 << 31;
 const SLOT_BITS: u32 = crate::page::PAGE_SIZE.ilog2() - 4;
 const FRAME_BITS: u32 = 31 - SLOT_BITS;
 const FRAME_MASK: u32 = (1 << FRAME_BITS) - 1;
+
+fn secondary_reference(mut key: Vec<u8>) -> Vec<u8> {
+    // Keep native snapshots portable across mechanisms.
+    let _cost = SLOT_HINTS.then(|| pt::time_phase(pt::Phase::Reference));
+    key.extend_from_slice(&RecordHandle::default().to_bytes());
+    key
+}
 
 fn native_position(pid: u32, frame: u32, slot: u32) -> RecordHandle {
     if SLOT_HINTS {
@@ -3900,122 +3310,6 @@ fn record_slot(page: &crate::page::Page, key: &[u8], hint: Option<(RecordHandle,
     }
     let i = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;
     (i != 0 && page.get_raw_key(i) == key).then_some(i)
-}
-
-impl<M: MemPool> NoWaitTxnStorage<M> {
-    fn unified_tree(&self, c: ContainerId) -> Result<&Arc<FosterBtree<M>>, TxnStorageStatus> {
-        self.pss
-            .get(c)
-            .map(|p| &p.btree)
-            .or_else(|| self.sss.get(c).map(|s| &s.btree))
-            .ok_or(TxnStorageStatus::ContainerNotFound)
-    }
-}
-impl<M: MemPool> Physical for NoWaitTxnStorage<M> {
-    type Batch = ();
-    type Cursor = (FosterBtreeCursor<M>, bool);
-    const NATIVE_UNDO: bool = false;
-    fn start(&self) -> Result<(), TxnStorageStatus> {
-        Ok(())
-    }
-    fn finish(&self, _: &(), _: bool) -> Result<(), TxnStorageStatus> {
-        Ok(())
-    }
-    fn get_raw(
-        &self,
-        _: &(),
-        c: ContainerId,
-        k: &[u8],
-        h: Option<RecordHandle>,
-    ) -> Result<(Vec<u8>, RecordHandle), TxnStorageStatus> {
-        let hint = h.map(native_hint);
-        let page = self
-            .unified_tree(c)?
-            .traverse_to_leaf_for_read_with_hint(k, hint.map(|(p, _)| record_handle_to_pf_key(&p, c)));
-        let i = record_slot(&page, k, hint).ok_or(TxnStorageStatus::KeyNotFound)?;
-        Ok((
-            page.get_val(i).to_vec(),
-            native_position(page.get_id(), page.frame_id(), i),
-        ))
-    }
-    fn put_raw(
-        &self,
-        _: &(),
-        c: ContainerId,
-        k: &[u8],
-        h: RecordHandle,
-        old: bool,
-        v: Option<&[u8]>,
-    ) -> Result<(), TxnStorageStatus> {
-        let tree = self.unified_tree(c)?;
-        if !old {
-            return tree
-                .insert_kv(k, v.expect("insert needs value"), false)
-                .map_err(Into::into);
-        }
-        let hint = native_hint(h);
-        let mut page =
-            tree.traverse_to_leaf_for_write_with_hint(k, Some(record_handle_to_pf_key(&hint.0, c)));
-        let i = record_slot(&page, k, Some(hint)).ok_or(TxnStorageStatus::KeyNotFound)?;
-        if let Some(bytes) = v {
-            tree.update_at_slot_or_split(&mut page, i, k, bytes);
-        } else {
-            page.remove_at(i);
-        }
-        Ok(())
-    }
-    fn open_raw(
-        &self,
-        _: &(),
-        c: ContainerId,
-        r: ScanOptions,
-    ) -> Result<Self::Cursor, TxnStorageStatus> {
-        Ok((
-            FosterBtreeCursor::new(self.unified_tree(c)?, &r.lower_inc, &r.upper_exc),
-            false,
-        ))
-    }
-    fn next_raw(
-        &self,
-        _: &(),
-        cur: &mut Self::Cursor,
-    ) -> Result<Option<(Vec<u8>, Vec<u8>, RecordHandle)>, TxnStorageStatus> {
-        if cur.1 {
-            cur.0.go_to_next_kv()
-        }
-        cur.1 = true;
-        Ok(cur.0.get_kv().map(|(k, v)| {
-            let (pid, frame, slot) = cur.0.get_physical_address();
-            (k, v, native_position(pid, frame, slot))
-        }))
-    }
-    fn secondary_value(&self, pk: &[u8]) -> Vec<u8> {
-        #[cfg(not(feature="no_tree_hint"))]
-        let _scope = pt::time_phase(pt::Phase::Reference);
-        [pk, &RecordHandle::default().to_bytes()].concat()
-    }
-    fn unpack<'a>(&self, v: &'a [u8]) -> (&'a [u8], Option<RecordHandle>) {
-        #[cfg(not(feature="no_tree_hint"))]
-        let _scope = pt::time_phase(pt::Phase::Validate);
-        let (k, h) = v.split_at(v.len() - 8);
-        (k, Some(RecordHandle::from_bytes(h)))
-    }
-    fn repair(
-        &self,
-        cur: &mut Self::Cursor,
-        pk: &[u8],
-        old: Option<RecordHandle>,
-        p: RecordHandle,
-    ) {
-        #[cfg(not(feature = "no_tree_hint"))]
-        if let Some(h) = old {
-            if { let _check = pt::time_phase(pt::Phase::Validate); h != p } {
-                let _repair = pt::time_phase(pt::Phase::Reference);
-                cur.0
-                    .opportunistic_update(&[pk, &p.to_bytes()].concat(), h.page_id != p.page_id)
-            }
-        }
-    }
 }
 
 #[cfg(test)]

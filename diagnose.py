@@ -32,7 +32,8 @@ def load(root):
             a=access.pop(key(r))
             b=r['backend']
             ban=[] if b in ('vmcache','predicache') else ['move_cycles']
-            if b in ('hash','calico','vmcache'):ban+=['reference_cycles','validate_cycles']
+            if b in ('hash','vmcache'):ban+=['reference_cycles','validate_cycles']
+            if b=='calico': ban+=['validate_cycles']
             if b=='vmcache':ban+=['mapping_cycles']
             require(all(int(r[c])==0 for c in ban),f'{b} 存在未允许的类别')
             fixes=sum(int(a[k]) for k in PATHS)

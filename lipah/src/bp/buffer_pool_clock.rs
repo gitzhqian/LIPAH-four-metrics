@@ -34,10 +34,14 @@ use std::{
     sync::{atomic::Ordering, Arc},
 };
 
+#[cfg(feature = "hash_spin")]
+use super::hash_spin::SpinTable;
+#[cfg(all(feature = "hash_spin", any(feature = "bp_array", feature = "lean_backend", feature = "vmcache", feature = "bp_predicache", feature = "zero_backend")))]
+compile_error!("select hash_spin without another buffer manager");
 use dashmap::DashMap;
 
 #[cfg(feature = "bp_array")]
-use super::array_page_map::{ArrayPageMap as PageToFrame, EMPTY, LOADING};
+use super::array_page_map::{ArrayPageMap as PageToFrame, LOADING};
 
 #[cfg(not(feature = "bp_array"))]
 const LOADING: u32 = u32::MAX - 1;
@@ -228,7 +232,7 @@ impl PageToFrame {
 impl PageToFrame {
     fn claim_load(&self, key: PageKey) -> bool {
         let _cost_mappinginsert = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
-        match self.slot(key).compare_exchange(EMPTY, LOADING) {
+        match self.claim_empty(key) {
             Ok(_) => true,
             Err(state) => {
                 if state == LOADING {
@@ -247,7 +251,10 @@ impl PageToFrame {
 
 pub struct BufferPoolClock<const EVICTION_BATCH_SIZE: usize> {
     fm: FrameManager<EvictionPolicyImpl>,
+    #[cfg(not(feature = "hash_spin"))]
     page_to_frame: PageToFrame,
+    #[cfg(feature = "hash_spin")]
+    page_to_frame: SpinTable,
     stats: BPStats,
     #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
     coverage: LipahCoverage,
@@ -280,7 +287,10 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
         assert!(num_frames <= LOADING as usize, "frame IDs must fit below the reserved mapping state");
         Ok(Self {
             fm: FrameManager::new(num_frames, container_manager)?,
+            #[cfg(not(feature = "hash_spin"))]
             page_to_frame: PageToFrame::new(),
+            #[cfg(feature = "hash_spin")]
+            page_to_frame: SpinTable::new(num_frames),
             stats: BPStats::new(),
             #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
             coverage: LipahCoverage::new(),
@@ -303,6 +313,7 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
         self.fm.choose_victim().ok_or(MemPoolStatus::CannotEvictPage)
     }
 
+    #[cfg(not(feature = "hash_spin"))]
     fn load_page(&self, key: PageKey, busy: MemPoolStatus) -> Result<FWGuard, MemPoolStatus> {
         // Hold a claim in the translation table while fetching this PID. A
         // concurrent reader retries without performing a second disk read.
@@ -316,6 +327,7 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
         result
     }
 
+    #[cfg(not(feature = "hash_spin"))]
     fn load_claimed_page(&self, key: PageKey) -> Result<FWGuard, MemPoolStatus> {
         let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
         let mut frame = self.allocate_frame()?;
@@ -359,25 +371,47 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
         // Hash uses the two-level exclusive entry lookup from LIPAH vldb2025.
         #[cfg(not(feature = "bp_array"))]
         if EXCLUSIVE_PAGE_TABLE {
+            #[cfg(not(feature = "no_bp_hint"))]
             pt::hint_event(pt::HintEvent::TableFallback);
             pt::jump(pt::Jump::Indirect);
             // Eviction may remove a translation. Never run it under an entry lock.
             self.fm
                 .ensure_free_frames(EVICTION_BATCH_SIZE, |pk, idx| self.on_evict(pk, idx))?;
             let translation = pt::time_phase(pt::Phase::Translation);
+            #[cfg(not(feature = "hash_spin"))]
             let pages = exclusive_entry(&self.page_to_frame.containers, key.c_key)
                 .or_default()
                 .clone();
-            let entry = exclusive_entry(&pages, key.page_id);
-            drop(translation);
-            let vacant = match entry {
-                dashmap::Entry::Occupied(entry) => {
-                    // Keep the shard locked until the nonblocking frame-latch attempt finishes.
-                    let guard = hit(*entry.get());
-                    drop(entry);
-                    return guard;
+            #[cfg(not(feature = "hash_spin"))]
+            let vacant = {
+                let entry = exclusive_entry(&pages, key.page_id);
+                drop(translation);
+                match entry {
+                    dashmap::Entry::Occupied(entry) => {
+                        // Keep the shard locked until the nonblocking frame-latch attempt finishes.
+                        let guard = hit(*entry.get());
+                        drop(entry);
+                        return guard;
+                    }
+                    dashmap::Entry::Vacant(entry) => entry,
                 }
-                dashmap::Entry::Vacant(entry) => entry,
+            };
+            #[cfg(feature = "hash_spin")]
+            let mut vacant = {
+                let chain = self.page_to_frame.reader(key);
+                if let Some(idx) = SpinTable::lookup(&chain, key) {
+                    drop(translation);
+                    return hit(idx);
+                }
+                drop(chain);
+                let chain = self.page_to_frame.writer(key);
+                // A concurrent miss can install the same PID between locks.
+                if let Some(idx) = SpinTable::lookup(&chain, key) {
+                    drop(translation);
+                    return hit(idx);
+                }
+                drop(translation);
+                chain
             };
             let _alloc = pt::time_phase(pt::Phase::Alloc);
             let mut frame = self.fm.choose_victim()
@@ -387,7 +421,13 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
             let pending = self.fm.meta(idx).mark_pending_read(key);
             {
                 let _mapping = pt::time_phase(pt::Phase::Mapping);
+                #[cfg(not(feature = "hash_spin"))]
                 drop(vacant.insert(idx));
+                #[cfg(feature = "hash_spin")]
+                {
+                    vacant.push((key, idx));
+                    drop(vacant);
+                }
             }
             // The mapping is visible during I/O. Only the loader owns the frame latch.
             let result = self.read_into_frame(key, &mut frame);
@@ -403,6 +443,9 @@ impl<const EVICTION_BATCH_SIZE: usize> BufferPoolClock<EVICTION_BATCH_SIZE> {
             return Ok(loaded(frame));
         }
 
+        #[cfg(feature = "hash_spin")]
+        unreachable!("hash_spin requires the clock lookup path");
+        #[cfg(not(feature = "hash_spin"))]
         match self.page_to_frame.get(key) {
             Some(idx) => hit(idx),
             None => self.load_page(key, busy).map(loaded),
@@ -826,6 +869,7 @@ mod tests {
 
     #[cfg(not(feature = "bp_array"))]
     #[test]
+    #[cfg(not(feature = "hash_spin"))]
     fn lookup_shard_lock_scope() {
         use dashmap::try_result::TryResult;
 
