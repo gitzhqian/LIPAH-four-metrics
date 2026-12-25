@@ -1,7 +1,0 @@
-build/
-debug/
-release/
-*~
-dox
-doxygen.warnings
-*.kdev4
