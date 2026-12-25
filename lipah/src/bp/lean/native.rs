@@ -101,6 +101,7 @@ pub struct Txn {
     db: Arc<Database>,
     inner: NoWaitTxn,
     live: Cell<bool>,
+    scan_paths: RefCell<Vec<Weak<RefCell<tree::ScanPath>>>>,
     identity: Rc<()>,
 }
 impl Txn {
@@ -109,6 +110,7 @@ impl Txn {
             db,
             inner: NoWaitTxn::new_native(),
             live: Cell::new(true),
+            scan_paths: Default::default(),
             identity: Rc::new(()),
         }
     }
@@ -121,6 +123,11 @@ impl Txn {
     }
     pub(super) fn finish(&self, s: &LeanStore, commit: bool) -> Res<()> {
         self.active(s)?;
+        for p in self.scan_paths.borrow_mut()
+            .drain(..).filter_map(|w|w.upgrade())
+        {
+            p.take();
+        }
         self.live.set(false);
         self.inner
             .finish_native(|c| s.table(c).expect("unknown locked Lean table"), commit);
@@ -129,7 +136,17 @@ impl Txn {
     pub(super) fn scan(&self, s: &LeanStore, c: u16, r: ScanOptions) -> Res<Scan> {
         self.active(s)?;
         s.table(c)?;
+        let path = Rc::new(
+            RefCell::new(tree::ScanPath::default())
+        );
+
+        let mut paths = self.scan_paths.borrow_mut();
+
+        paths.retain(|w| w.strong_count() != 0);
+        paths.push(Rc::downgrade(&path));
+
         Ok(Scan {
+            path,
             container: c,
             start: RefCell::new(Some(r.lower_inc)),
             upper: r.upper_exc,
@@ -154,6 +171,7 @@ pub struct Scan {
     container: u16,
     start: RefCell<Option<Vec<u8>>>,
     upper: Vec<u8>,
+    path: Rc<RefCell<tree::ScanPath>>,
     owner: Weak<()>,
 }
 impl Scan {
@@ -168,7 +186,7 @@ impl Scan {
         while let Some(start) = cursor.as_ref() {
             let (current, crossed) = table
                 .tree
-                .visit_ge(table.pool, start, |row, crossed| {
+                .seek_scan(s.pool(), &mut self.path.borrow_mut(), start, |row, crossed| {
                     let key = successor(&row);
                     if set.get(key).is_none() {
                         if !table.locks().try_shared(key.to_vec()) {
@@ -186,10 +204,12 @@ impl Scan {
                 return Err(Status::TxnConflict);
             }
             let Some((key, mut value)) = current else {
+                self.path.take();
                 *cursor = None;
                 break;
             };
             if !self.upper.is_empty() && key >= self.upper {
+                self.path.take();
                 *cursor = None;
                 break;
             }

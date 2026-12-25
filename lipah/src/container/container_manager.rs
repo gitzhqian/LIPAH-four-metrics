@@ -80,6 +80,8 @@ impl Container {
     pub fn read_page(&self, page_id: PageId, page: &mut Page) -> Result<(), std::io::Error> {
         let _io = pt::wait(pt::Wait::ReadIo);
         let result = self.file_manager.read_page(page_id, page);
+        drop(_io);
+        if result.is_ok() { pt::page_io(false); }
         result
     }
 
@@ -88,6 +90,8 @@ impl Container {
             // Does not write to the file if the container is temporary.
             let _io = pt::wait(pt::Wait::Writeback);
             let result = self.file_manager.write_page(page_id, page);
+            drop(_io);
+            if result.is_ok() { pt::page_io(true); }
             result
         } else {
             Ok(())

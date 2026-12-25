@@ -171,6 +171,7 @@ impl SpaceLog {
             )
         };
         // Hold each completed sample until the next one. Split at exact window boundaries.
+        let mut measured = Vec::new();
         let mut emit = |scope: &str, id: usize, l: f64, h: f64, n: u64| -> io::Result<String> {
             let mut area = [0.; 3];
             for i in endpoint(l)..self.samples.len() {
@@ -196,6 +197,7 @@ impl SpaceLog {
                 area[2],
                 PERIOD.as_millis()
             )?;
+            if scope == "interval" { measured.push((id, dt, n, total)); }
             Ok(rate)
         };
         emit("total", 0, 0., self.end, fixes.iter().sum())?;
@@ -214,6 +216,34 @@ impl SpaceLog {
                     frame_row(h, n.to_string(), &rate)?;
                 }
             }
+        }
+        if !measured.is_empty() {
+            let mut f = File::create(dir.join("space_efficiency.csv"))?;
+
+            writeln!(
+                f,
+                "backend,scope,window_id,duration_s,successful_fixes,management_byte_seconds,mean_mib,kfix_s_mib"
+            )?;
+
+            let mut row = |scope: &str, id: usize, t: f64, n: u64, a: f64| {
+                writeln!(
+                    f,
+                    "{name},{scope},{id},{t:.9},{n},{a:.9},{},{}",
+                    ratio(a, t * 1048576.0),
+                    ratio(n as f64 * 1048576.0, a * 1000.0)
+                )
+            };
+
+            let (mut t,mut n,mut a) = (0.0,0u64,0.0);
+
+            for (id,dt,num,area) in measured {
+                row("interval",id,dt,num,area)?;
+                t += dt;
+                n += num;
+                a += area;
+            }
+
+            row("measured",0,t,n,a)?;
         }
         Ok(())
     }

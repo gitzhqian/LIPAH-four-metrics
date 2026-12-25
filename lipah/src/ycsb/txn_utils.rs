@@ -667,7 +667,8 @@ where
             }
             YCSBStatus::SystemAbort => {
                 log_info!("SystemAbort");
-                std::thread::sleep(Duration::from_nanos(
+                #[cfg(feature="light")] let _backoff=crate::page_access_profile::slow(8);
+        std::thread::sleep(Duration::from_nanos(
                     gen_truncated_randomized_exponential_backoff(attempts),
                 ));
                 attempts += 1;
@@ -755,7 +756,8 @@ fn run_ycsb_worker<T: TxnStorageTrait>(
     let mut out = YCSBOutput::new();
     let (read, update, _scan, _insert, _rmw) = workload_proportion(config.workload_type);
 
-    while flag.load(Ordering::Acquire) {
+    #[cfg(feature="light")] let _pmu=crate::page_access_profile::pmu();
+        while flag.load(Ordering::Acquire) {
         let start = on_success.as_ref().map(|_| Instant::now());
         let x = urand_int(1, 100);
         let success = if x <= read {

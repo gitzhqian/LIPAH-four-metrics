@@ -16,6 +16,15 @@ pub struct Tree {
     version: AtomicU64,
     structure: RwLock<()>,
 }
+use super::pool::ScanPin;
+
+#[derive(Default)]
+pub(super) struct ScanPath {
+    epoch: u64,
+    pages: Vec<ScanPin>,
+    slot: usize,
+}
+
 pub struct Cursor {
     pub(super) container: u16,
     pub(super) next: Option<Vec<u8>>,
@@ -92,20 +101,26 @@ impl Tree {
         k: &[u8],
         f: impl FnOnce(&[u8]) -> T,
     ) -> io::Result<T> {
+        #[cfg(feature="light")] let _trail=pt::trail5();
         let mut f = Some(f);
         use std::sync::atomic::Ordering::Acquire;
         // Read guards make all byte accesses legal in Rust. Try-latch the
         // child before releasing its parent. The epoch covers multi-page edits.
-        let version = self.version.load(Acquire);
+        let read_version = || {
+            let _v = pt::time_phase(pt::Phase::Validate);
+            {crate::page_access_profile::light(5); self.version.load(Acquire)}
+        };
+
+        let version = read_version();
         if version % 2 == 0 {
             if let Some(mut g) = pool.hot_read(self.c, self.root.load(Acquire)) {
                 loop {
-                    if self.version.load(Acquire) != version {
+                    if read_version() != version {
                         break;
                     }
                     if node::level(&g) == 0 {
                         let pos = node::search(&g, k);
-                        if self.version.load(Acquire) == version {
+                        if read_version() == version {
                             let i = pos.map_err(|_| io::ErrorKind::NotFound)?;
                             return Ok(f.take().unwrap()(node::value(&g, i)));
                         }
@@ -123,8 +138,15 @@ impl Tree {
         // descent under a stable topology, without aborting the transaction.
         pt::lean_event(8);
         retry(|| {
-            let _guard = self.structure.read().unwrap();
-            let (p, _) = self.leaf(pool, k, false)?;
+            let _guard = {
+                let _latch = pt::time_phase(pt::Phase::Latch);
+                { #[cfg(feature="light")] {pt::read_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.read().unwrap()} }
+            };
+
+            let (p, _) = {
+                let _descent = pt::time_phase(pt::Phase::Validate);
+                self.leaf(pool, k, false)?
+            };
             let g = p.read();
             let i = node::search(&g, k).map_err(|_| io::ErrorKind::NotFound)?;
             Ok(f.take().unwrap()(node::value(&g, i)))
@@ -142,8 +164,8 @@ impl Tree {
         f: impl FnOnce(Option<Row>, bool) -> T,
     ) -> io::Result<T> {
         let mut visit = Some(f);
-        retry(|| {
-            let _stable = self.structure.read().unwrap();
+        retry5(|| {
+            let _stable = { #[cfg(feature="light")] {pt::read_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.read().unwrap()} };
             let mut key = start.to_vec();
             let mut crossed = false;
             loop {
@@ -165,6 +187,122 @@ impl Tree {
             }
         })
     }
+    pub(super) fn seek_scan<T>(
+        &self,
+        pool: &std::sync::Arc<Pool>,
+        path:&mut ScanPath,
+        start:&[u8],
+        f:impl FnOnce(Option<Row>,bool)->T
+    ) -> io::Result<T> {
+        let mut visit = Some(f);
+
+        retry5(|| {
+            let _stable = { #[cfg(feature="light")] {pt::read_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.read().unwrap()} };
+
+            let epoch = self.version.load(
+                std::sync::atomic::Ordering::Acquire
+            );
+
+            if epoch != path.epoch {
+                path.pages.clear();
+                path.epoch = epoch;
+                path.slot = 0;
+            }
+
+            let mut key = start.to_vec();
+            let mut crossed = false;
+            let mut child = None;
+
+            loop {
+                let g = if child.is_some() || path.pages.is_empty() {
+                    let p = match child.take() {
+                        Some(pin) => pin,
+                        None => pool.follow(
+                            self.c, &self.root, None
+                        )?,
+                    };
+
+                    let g = p.read();
+
+                    path.pages.push(
+                        ScanPin::keep(pool, &p)
+                    );
+
+                    path.slot = 0;
+                    g
+                } else {
+                    path.pages.last().unwrap().read()
+                };
+
+                let high = node::high(&g);
+
+                if key.as_slice() < node::low(&g)
+                    || (!high.is_empty() && key.as_slice() >= high)
+                {
+                    drop(g);
+                    path.pages.pop();
+                    path.slot = 0;
+                    continue;
+                }
+
+                if node::level(&g) > 0 {
+                    let slot = node::route(&g, &key);
+                    drop(g);
+
+                    let p = path.pages.last().unwrap().borrow_pin();
+
+                    child = Some(pool.follow(
+                        self.c,
+                        &self.root,
+                        Some((&p, slot))
+                    )?);
+
+                    continue;
+                }
+
+                let n = node::count(&g);
+                let j = path.slot;
+
+                // In-place edits can change slot positions
+                // without a structural epoch change.
+                let i = if j <= n
+                    && (j == 0 || node::cmp(&g,j-1,&key).is_lt())
+                    && (j == n || !node::cmp(&g,j,&key).is_lt())
+                {
+                    j
+                } else {
+                    node::search(&g,&key)
+                        .unwrap_or_else(|pos| pos)
+                };
+
+                if i < n {
+                    path.slot = i+1;
+
+                    return Ok(visit.take().unwrap()(
+                        Some((
+                            node::key(&g,i),
+                            node::value(&g,i).to_vec()
+                        )),
+                        crossed
+                    ));
+                }
+
+                if high.is_empty() {
+                    return Ok(
+                        visit.take().unwrap()(None,crossed)
+                    );
+                }
+
+                key = high.to_vec();
+                crossed = true;
+
+                drop(g);
+                path.pages.pop();
+                path.slot = 0;
+            }
+        })
+    }
+
     pub fn next(&self, pool: &Pool, cur: &mut Cursor) -> io::Result<Option<Row>> {
         loop {
             if let Some(r) = cur.rows.pop_front() {
@@ -173,8 +311,8 @@ impl Tree {
             let Some(start) = cur.next.as_ref() else {
                 return Ok(None);
             };
-            let (rows, next) = retry(|| {
-                let _guard = self.structure.read().unwrap();
+            let (rows, next) = retry5(|| {
+                let _guard = { #[cfg(feature="light")] {pt::read_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.read().unwrap()} };
                 let (p, _) = self.leaf(pool, start, false)?;
                 let g = p.read();
                 let i = node::search(&g, start).unwrap_or_else(|i| i);
@@ -199,8 +337,8 @@ impl Tree {
         self.put_record(pool, k, old, v, false)
     }
     pub(super) fn clear_ghost(&self, pool: &Pool, k: &[u8]) -> io::Result<()> {
-        retry(|| {
-            let _guard = self.structure.read().unwrap();
+        retry5(|| {
+            let _guard = { #[cfg(feature="light")] {pt::read_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.read().unwrap()} };
             let (pin, _) = self.leaf(pool, k, false)?;
             let mut page = pin.write();
             let i = node::search(&page, k).map_err(|_| io::ErrorKind::NotFound)?;
@@ -225,9 +363,9 @@ impl Tree {
         if !node::legal(k, v.unwrap_or_default()) {
             return Err(io::Error::other("record exceeds Lean page capacity"));
         }
-        retry(|| {
+        retry5(|| {
             {
-                let _guard = self.structure.read().unwrap();
+                let _guard = { #[cfg(feature="light")] {pt::read_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.read().unwrap()} };
                 let (p, _) = self.leaf(pool, k, false)?;
                 let mut g = p.write();
                 let pos = node::search(&g, k);
@@ -253,7 +391,7 @@ impl Tree {
                     return Ok(());
                 }
             }
-            let _guard = self.structure.write().unwrap();
+            let _guard = { #[cfg(feature="light")] {pt::write_tree5(&self.structure)} #[cfg(not(feature="light"))] {self.structure.write().unwrap()} };
             let _epoch = Edit::begin(&self.version);
             let (p, mut trail) = self.leaf(pool, k, true)?;
             let g = p.read();
@@ -500,4 +638,9 @@ impl Drop for Edit<'_> {
     fn drop(&mut self) {
         self.0.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
+}
+
+fn retry5<T>(f:impl FnMut()->io::Result<T>)->io::Result<T> {
+    #[cfg(feature="light")] let _trail=pt::trail5();
+    retry(f)
 }

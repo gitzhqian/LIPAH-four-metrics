@@ -50,7 +50,9 @@ pub(super) struct ArrayPageMap {
 impl ArrayPageMap {
     pub(super) fn claim_empty(&self, key: PageKey) -> Result<u32, u32> {
         self.with_mapping_slot(key, true, |segment, index| {
-            segment[index].compare_exchange(EMPTY, LOADING, Ordering::AcqRel, Ordering::Acquire)
+            let r=segment[index].compare_exchange(EMPTY,LOADING,Ordering::AcqRel,Ordering::Acquire);
+            if r.is_ok(){pt::light(1)}
+            r
         }).expect("a creating lookup always supplies a slot")
     }
 
@@ -58,12 +60,13 @@ impl ArrayPageMap {
         self.with_mapping_slot(key, true, |segment, index| {
             #[cfg(feature = "pt_page_access")]
             if let Some(seen) = &segment.seen {
+                let _history = pt::time_phase(pt::Phase::Other);
                 let bit = 1u64 << (index % 64);
                 if seen[index / 64].fetch_or(bit, Ordering::Relaxed) & bit == 0 {
                     self.ever.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            segment[index].store(frame, Ordering::Release);
+            crate::page_access_profile::light(1); segment[index].store(frame, Ordering::Release);
         }).expect("a creating lookup always supplies a slot");
     }
 #[cfg(feature="pt_page_access")]
@@ -96,7 +99,7 @@ impl ArrayPageMap {
 
     fn cache_segment(&self, key: SegmentKey, segment: &Arc<Segment>) {
         let _ = LAST_SEGMENT.try_with(|cache| {
-            *cache.borrow_mut() = Some(CachedSegment {
+            crate::page_access_profile::light(7); *cache.borrow_mut() = Some(CachedSegment {
                 map_id: self.id,
                 key,
                 segment: Arc::clone(segment),
@@ -120,7 +123,7 @@ impl ArrayPageMap {
     }
 
     fn lookup_segment(&self, key: SegmentKey) -> Option<Arc<Segment>> {
-        let segment = Arc::clone(directory_get(&self.segments, &key)?.value());
+        crate::page_access_profile::light(6); let segment = Arc::clone(directory_get(&self.segments, &key)?.value());
         self.cache_segment(key, &segment);
         Some(segment)
     }
@@ -130,17 +133,17 @@ impl ArrayPageMap {
     }
 
     // Charge directory lookup, TLS entry replacement and owned Arc acquisition
-    // and release to Reference. Only the nested slot update belongs to Mapping.
+    // Segment lookup and Arc management belong to Mapping.
     fn with_mapping_slot<R>(&self, key: PageKey, create: bool,
                             update: impl FnOnce(&Segment, usize) -> R) -> Option<R> {
         let (group, index) = Self::split_key(key);
-        let _reference = pt::time_phase(pt::Phase::CalicoReference);
+        let _directory = pt::time_phase(pt::Phase::Mapping);
         let segment = match self.find_segment(group) {
             Some(segment) => segment,
             None if create => {
-                let entry = directory_entry(&self.segments, group).or_insert_with(|| {
+                crate::page_access_profile::light(6); let entry = directory_entry(&self.segments, group).or_insert_with(|| {
                     let _alloc = pt::time_phase(pt::Phase::Alloc);
-                    Arc::new(Segment {
+                    crate::page_access_profile::light(0); Arc::new(Segment {
                         slots: std::array::from_fn(|_| AtomicU32::new(EMPTY)),
                         #[cfg(feature = "pt_page_access")]
                         seen: self.track_seen.then(|| std::array::from_fn(|_| AtomicU64::new(0))),
@@ -152,12 +155,11 @@ impl ArrayPageMap {
             }
             None => return None,
         };
-        let _mapping = pt::time_phase(pt::Phase::Mapping);
         Some(update(&segment, index))
     }
 
     pub(super) fn get(&self, key: PageKey) -> Option<u32> {
-        let _cost_translation = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Translation);
+        crate::page_access_profile::light(4); let _cost_translation = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Translation);
         let (group, index) = Self::split_key(key);
         // A cached read borrows the thread's segment without touching the
         // shared Arc reference count on the translation hot path.
@@ -167,7 +169,7 @@ impl ArrayPageMap {
         let frame = match self.with_cached(group, read_slot) {
             Some(frame) => frame,
             None => {
-                let _reference = pt::time_phase(pt::Phase::CalicoReference);
+        let _directory = pt::time_phase(pt::Phase::Mapping);
                 let segment = self.lookup_segment(group)?;
                 let _translation = pt::time_phase(pt::Phase::Translation);
                 read_slot(&segment)
@@ -179,7 +181,9 @@ impl ArrayPageMap {
     pub(super) fn remove_if(&self, key: PageKey, frame: u32) -> bool {
         let _cost_mappingremove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
         frame != EMPTY && self.with_mapping_slot(key, false, |segment, index| {
-            segment[index].compare_exchange(frame, EMPTY, Ordering::AcqRel, Ordering::Acquire).is_ok()
+            let ok=segment[index].compare_exchange(frame,EMPTY,Ordering::AcqRel,Ordering::Acquire).is_ok();
+            if ok {pt::light(1)}
+            ok
         }).unwrap_or(false)
     }
 

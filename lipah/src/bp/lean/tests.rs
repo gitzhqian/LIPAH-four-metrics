@@ -233,3 +233,69 @@ fn native_ghosts_survive_splits_and_eviction_then_commit_or_abort() {
     store.commit_txn(&reader, false).unwrap();
     store.verify_finished();
 }
+
+#[test]
+fn scan_survives_edits_and_clock6() {
+    let d = tempfile::tempdir().unwrap();
+
+    let db = LeanStore::open(
+        d.path(),24,Mode::Swip,true,false
+    ).unwrap();
+
+    let c = db.create_container(
+        0,
+        ContainerOptions::primary("scan",tx::ContainerDS::BTree)
+    ).unwrap();
+
+    let k = |i:u32| i.to_be_bytes().to_vec();
+
+    for i in (0..900).step_by(2) {
+        put(&db,&k(i),&[1;700],false);
+    }
+
+    let t = db.begin_txn(0,TxnOptions::default()).unwrap();
+
+    let scan = db.scan_range(
+        &t,c,
+        ScanOptions{
+            lower_inc:k(10),
+            upper_exc:k(800)
+        }
+    ).unwrap();
+
+    let next = || db.iter_next(&t,&scan).unwrap();
+
+    assert_eq!(next().unwrap().0,k(10));
+
+    db.insert_value(&t,c,k(11),vec![3]).unwrap();
+    db.update_value(&t,c,k(12),vec![4]).unwrap();
+    db.delete_value(&t,c,k(14)).unwrap();
+
+    assert_eq!(next(),Some((k(11),vec![3])));
+    assert_eq!(next(),Some((k(12),vec![4])));
+
+    for i in 900..1250 {
+        put(&db,&k(i),&[7;700],false);
+    }
+
+    for i in (16..800).step_by(2) {
+        assert_eq!(next().unwrap().0,k(i));
+    }
+
+    assert!(next().is_none());
+
+    let other=db.scan_range(
+        &t,c,ScanOptions::default()
+    ).unwrap();
+
+    assert!(db.iter_next(&t,&other).unwrap().is_some());
+
+    db.abort_txn(&t).unwrap();
+
+    assert_eq!(
+        db.iter_next(&t,&other),
+        Err(Status::TxnNotFound)
+    );
+
+    db.verify_finished();
+}

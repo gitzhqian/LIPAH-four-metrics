@@ -5,6 +5,7 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [features]
+light = ["pt_page_access"]
 lean_backend = ["bp_clock", "pt_page_access", "pt_profile_expand", "no_tree_hint", "no_bp_hint", "dashmap/raw-api"]
 zero_backend = []
 default = ["preadpwrite_sync"]

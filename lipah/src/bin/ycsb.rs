@@ -620,6 +620,10 @@ fn run_benchmark(
     }
     let agg_stat = final_stat.aggregate_perf();
     let requests = histogram.len();
+    #[cfg(feature="light")]
+    if pt::collecting_page_details(){
+        pt::TPCC_COMMITS.set(requests).unwrap();
+    }
     assert_eq!(requests, agg_stat.num_commits as u64, "one latency sample per commit");
     #[cfg(feature = "pt_page_access")]
     pt::monitor::verify_ycsb_attempts(requests, agg_stat.num_sys_aborts as u64);

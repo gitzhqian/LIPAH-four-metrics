@@ -817,7 +817,20 @@ impl FosterBtreePage for Page {
         self.set_slot_count(0);
         self.set_rec_start_offset(self.len() as u32);
         self.set_total_bytes_used(PAGE_HEADER_SIZE as u32);
-        self.set_sibling_address(u32::MAX, u32::MAX);
+        {
+            #[cfg(all(
+                feature = "bp_clock",
+                not(any(
+                    feature = "no_bp_hint",
+                    feature = "no_tree_hint"
+                ))
+            ))]
+            let _init = crate::page_access_profile::time_phase(
+                crate::page_access_profile::Phase::Alloc
+            );
+
+            #[cfg(all(feature="bp_clock",not(any(feature="no_bp_hint",feature="no_tree_hint"))))] crate::page_access_profile::light(0); self.set_sibling_address(u32::MAX, u32::MAX);
+        }
 
         // Insert low and high fence
         self.insert_at(0, &[], &[], false);
@@ -834,7 +847,20 @@ impl FosterBtreePage for Page {
         self.set_slot_count(0);
         self.set_rec_start_offset(self.len() as u32);
         self.set_total_bytes_used(PAGE_HEADER_SIZE as u32);
-        self.set_sibling_address(u32::MAX, u32::MAX);
+        {
+            #[cfg(all(
+                feature = "bp_clock",
+                not(any(
+                    feature = "no_bp_hint",
+                    feature = "no_tree_hint"
+                ))
+            ))]
+            let _init = crate::page_access_profile::time_phase(
+                crate::page_access_profile::Phase::Alloc
+            );
+
+            #[cfg(all(feature="bp_clock",not(any(feature="no_bp_hint",feature="no_tree_hint"))))] crate::page_access_profile::light(0); self.set_sibling_address(u32::MAX, u32::MAX);
+        }
 
         // Insert low and high fence
         self.insert_at(0, &[], &[], false);

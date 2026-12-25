@@ -4,16 +4,166 @@ import csv,sys,re
 from pathlib import Path
 def check(ok,why):
     if not ok: raise ValueError(why)
+
+PHASES = "alloc mapping reference move translation validate".split()
+
+ALLOWED = {
+    "hash": {"mapping", "translation"},
+    "hash-slice": {"mapping", "translation"},
+    "hash-spin": {"mapping", "translation"},
+
+    "calico": {
+        "alloc", "mapping", "translation"
+    },
+
+    "lipah": {
+        "alloc", "mapping", "reference",
+        "translation", "validate"
+    },
+
+    "lean-swip": {
+        "alloc", "reference", "validate"
+    },
+
+    "vmcache": {
+        "alloc", "move"
+    },
+
+    "predicache": {
+        "alloc", "mapping", "move", "validate"
+    },
+}
+
+DETAIL = (
+    "common_frame direct_address io page_latch "
+    "flight_wait retry mapping_contention "
+    "reference_contention"
+).split()
+
+
+def check_management(root, costs, routes):
+    rules = ALLOWED.copy()
+    model = root/'summary/management-model'
+    if model.is_file() and model.read_text().strip() == 'pre-split-v1':
+        check(costs[0]['backend']=='predicache','unexpected backend')
+        rules['predicache'] = rules['predicache'] | {'translation'}
+        for k in ('translation_cycles','validate_cycles'):
+            check(int(costs[0][k])>0,'missing '+k)
+    detail_path = root / "summary/management_detail.csv"
+
+    with detail_path.open(newline="") as f:
+        reader = csv.DictReader(f)
+
+        check(
+            reader.fieldnames ==
+            list(costs[0])[:5] + [k+"_cycles" for k in DETAIL],
+            "management_detail schema"
+        )
+
+        details = list(reader)
+
+    check(
+        len(details) == len(costs) == len(routes),
+        "management row count"
+    )
+
+    backend = costs[0]["backend"]
+    fields = list(costs[0])[:5]
+
+    for i, (cost, extra, path) in enumerate(
+        zip(costs, details, routes)
+    ):
+        label = (
+            f"{backend} {cost['scope']} "
+            f"{cost['window_id']}"
+        )
+
+        check(
+            all(extra[k] == cost[k] == path[k] for k in fields),
+            label+" window keys"
+        )
+
+        check(
+            cost["backend"] == backend,
+            label+" backend"
+        )
+
+        expected = (
+            "total" if not i
+            else ("drain" if i == len(costs)-1
+                  else "interval")
+        )
+
+        check(
+            cost["scope"] == expected
+            and int(cost["window_id"]) == i,
+            label+" scope"
+        )
+
+        forbidden = (
+            set(PHASES)
+            - rules.get(backend, set(PHASES))
+        )
+
+        for phase in forbidden:
+            check(
+                int(cost[phase+"_cycles"]) == 0,
+                label+" unsupported "+phase
+            )
+
+        for k in DETAIL:
+            check(
+                int(extra[k+"_cycles"]) >= 0,
+                label+" negative "+k
+            )
+
+        for k in ("mapping", "reference"):
+            check(
+                int(extra[k+"_contention_cycles"])
+                <= int(cost[k+"_cycles"]),
+                label+" contention exceeds "+k
+            )
+
+    if len(details) > 1:
+        for k in DETAIL:
+            key = k+"_cycles"
+
+            check(
+                int(details[0][key])
+                == sum(int(r[key]) for r in details[1:]),
+                "management_detail intervals + drain "+k
+            )
 def validate(root):
     result={}
     intervals=None
+    detail = (
+        root/'summary/management_detail.csv'
+    ).exists()
+
+    if (root/'summary/management-model').exists():
+        check(
+            detail and
+            (root/'summary/management-model')
+                .read_text().strip() in ('seven-exclusive-v1','pre-split-v1'),
+            'missing management_detail or unknown model'
+        )
+
+    if (root/'summary/management-timing-disabled').exists():
+        check(
+            not detail,
+            'management_detail present with timing disabled'
+        )
     for name in ('frame_use','page_residency','access_method','manage_overhead'):
         with (root/'summary'/f'{name}.csv').open() as f:
             rows=list(csv.DictReader(f))
         keys=list(rows[0])[5:]
+        if name == 'access_method':
+            routes = rows
         if name=='manage_overhead':
-            fields='alloc mapping reference move translation validate'.split()
+            fields = PHASES
             check(keys==[k+'_cycles' for k in fields],'cost7 schema')
+            if detail:
+                check_management(root, rows, routes)
             b=rows[0]['backend']
             forbidden=[] if b in ('vmcache','predicache') else ['move']
             if b in ('hash','vmcache'): forbidden+=['reference','validate']
@@ -34,7 +184,20 @@ def validate(root):
             check(all(int(a[k])==0 for k in ['invalid_lifecycle','unknown_routes','tsc_regressions','bugs']),'audit failed')
             check(sum(data[0].values())==int(a['catalog_plus_created'])>0,'catalogue')
         if name in ('access_method','manage_overhead'):
-            check(len(keys)==(4 if name=='access_method' else 6) and sum(data[0].values())>0,name)
+            check(
+                len(keys) == (
+                    4 if name == 'access_method' else 6
+                )
+                and (
+                    sum(data[0].values()) > 0
+                    or (
+                        detail
+                        and name == 'manage_overhead'
+                        and b == 'vmcache'
+                    )
+                ),
+                name
+            )
             if intervals:
                 check(rows[-1]['scope']=='drain' and all(d==sum(r[k] for r in data[1:]) for k,d in data[0].items()),'windows + drain')
     log = root.parent/('run.log' if root.name=='profile' else root.name.removesuffix('-page-access')+'.log')

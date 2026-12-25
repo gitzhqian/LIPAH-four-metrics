@@ -58,6 +58,10 @@ struct Args {
 }
 
 fn main() -> io::Result<()> {
+    #[cfg(feature="pt_page_access")]
+    if std::env::var("PT_CALIBRATE").as_deref()==Ok("1"){
+        pt::calibrate();return Ok(())
+    }
     let args = Args::parse();
     let zero = std::env::var("LIPAH_BACKEND").as_deref() == Ok("zero");
     let backend = if zero {
@@ -144,11 +148,11 @@ fn main() -> io::Result<()> {
     let cm = Arc::new(ContainerManager::new(db, true, false)?);
     let frames = args.buffer_mib as usize * MIB / PAGE_SIZE;
     #[cfg(feature = "bp_clock")]
-    let bp = Arc::new(fbtree::bp::BufferPoolClock::<64>::new(frames, cm).unwrap());
+    let bp = Arc::new(fbtree::bp::BufferPoolClock::<{fbtree::bp::CLOCK_TARGET}>::new(frames, cm).unwrap());
     #[cfg(feature = "bp_predicache")]
     let bp = Arc::new(fbtree::bp::PrediCache::new(frames, cm).unwrap());
     #[cfg(feature = "vmcache")]
-    let bp = Arc::new(fbtree::bp::VMCachePool::<false, 64>::new(frames, cm).unwrap());
+    let bp = Arc::new(fbtree::bp::VMCachePool::<false, {fbtree::bp::CLOCK_TARGET}>::new(frames, cm).unwrap());
     #[cfg(not(any(feature = "bp_clock", feature = "bp_predicache", feature = "vmcache")))]
     let bp = Arc::new(fbtree::bp::BufferPool::new(frames, cm).unwrap());
 
@@ -186,7 +190,7 @@ fn main() -> io::Result<()> {
         }
         bp.prepare_cold_start().expect("clear the TPC-C buffer pool");
         #[cfg(feature = "vmcache")]
-        let slots = fbtree::bp::VMCachePool::<false, 64>::PAGE_ENTRIES;
+        let slots = fbtree::bp::VMCachePool::<false, {fbtree::bp::CLOCK_TARGET}>::PAGE_ENTRIES;
         #[cfg(not(feature = "vmcache"))]
         let slots = frames;
         pt::configure(args.profile(),backend,frame_space,args.catalog(),args.exec_time,slots,args.monitor_interval_s)?;
@@ -366,6 +370,9 @@ fn run_measurement(
     }
     let elapsed = result.elapsed.as_secs_f64();
     let commits = aggregate.num_commits;
+    if pt::collecting_page_details() {
+        pt::TPCC_COMMITS.set(commits as u64).unwrap();
+    }
     assert_eq!(result.latency_us.len(), commits as u64);
     let avg = result.latency_total_us as f64 / commits.max(1) as f64;
     let p95 = result.latency_us.value_at_quantile(0.95);

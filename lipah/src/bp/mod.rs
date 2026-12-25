@@ -83,3 +83,33 @@ pub mod prelude {
         MemPoolStatus, PageFrameKey, PrediCache,
     };
 }
+
+pub const CLOCK_TARGET: usize = 64;
+
+#[derive(Default)]
+pub(super) struct ClockGate(std::sync::Mutex<()>);
+
+impl ClockGate {
+    fn enter(&self, n:usize, used:impl Fn()->usize)
+        -> Option<std::sync::MutexGuard<'_, ()>> {
+        let high = || used() as u128 * 20 > n as u128 * 19;
+
+        if !high() {
+            return None;
+        }
+
+        let guard = match self.0.try_lock() {
+            Ok(g) => g,
+            Err(std::sync::TryLockError::WouldBlock)
+                if used() < n => return None,
+            _ => {
+                let _w = crate::page_access_profile::wait(
+                    crate::page_access_profile::Wait::FreeFrame
+                );
+                self.0.lock().unwrap()
+            }
+        };
+
+        high().then_some(guard)
+    }
+}

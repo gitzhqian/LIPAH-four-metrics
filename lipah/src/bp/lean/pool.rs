@@ -66,17 +66,17 @@ impl Pin<'_> {
     }
     pub fn read(&self) -> Read {
         let g = self.pool.read(self.id);
-        self.finish();
+        self.finish(&g);
         g
     }
     pub fn write(&self) -> Write {
         let g = self.pool.write(self.id);
-        self.finish();
+        self.finish(&g);
         g
     }
-    fn finish(&self) {
+    fn finish(&self, g:&Page) {
         if let Some(f) = self.pending.borrow_mut().take() {
-            f.finish(pt::PageId::native(self.key()), self.id)
+            f.finish_node(pt::PageId::native(self.key()), || node::level(g)==0)
         }
     }
 }
@@ -88,6 +88,53 @@ impl Drop for Pin<'_> {
         }
     }
 }
+pub(super) struct ScanPin {
+    pool: Arc<Pool>,
+    id: u32,
+}
+
+impl ScanPin {
+    pub fn keep(pool: &Arc<Pool>, p:&Pin<'_>) -> Self {
+        assert!(
+            std::ptr::eq(p.pool, pool.as_ref())
+            && pool.pin(p.id)
+        );
+
+        Self {
+            pool:pool.clone(),
+            id:p.id
+        }
+    }
+
+    pub fn read(&self) -> Read {
+        self.pool.read(self.id)
+    }
+
+    pub fn borrow_pin(&self) -> Pin<'_> {
+        assert!(self.pool.pin(self.id));
+
+        Pin {
+            pool:&self.pool,
+            id:self.id,
+            pending:RefCell::new(None)
+        }
+    }
+}
+
+impl Drop for ScanPin {
+    fn drop(&mut self) {
+        // Serialize last-pin release with a concurrent merge.
+        let _cost = pt::time_phase(Phase::Reference);
+        let _links = held(&self.pool.links);
+
+        drop(Pin {
+            pool:&self.pool,
+            id:self.id,
+            pending:RefCell::new(None)
+        });
+    }
+}
+
 fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.try_lock().unwrap_or_else(|_| {
         let _w = pt::wait(Wait::Lock);
@@ -203,7 +250,7 @@ impl Pool {
             .find(|&i| node::edge(&p, i) & !COOL == old)
             .expect("resident child has no incoming Swip");
         debug_assert_eq!(self.frames.meta(id).key(), Some(key));
-        node::set_edge(&mut p, slot, new);
+        crate::page_access_profile::light(2); node::set_edge(&mut p, slot, new);
     }
     fn reclaim(&self, id: u32) -> io::Result<bool> {
         let st = &self.state[id as usize];
@@ -214,6 +261,7 @@ impl Pool {
             return Ok(false);
         }
         {
+            let _ref = pt::time_phase(Phase::Reference);
             let _links = held(&self.links);
             if self.frames.meta(id).key() != Some(key)
                 || st.parent.load(Acquire) == ROOT
@@ -223,7 +271,11 @@ impl Pool {
                 return Ok(false);
             }
             let m = self.frames.meta(id);
-            if m.evict_info.score() != 0 {
+            if {
+                let _clock = pt::time_phase(Phase::Common);
+                m.evict_info.score() != 0
+            } {
+                let _clock = pt::time_phase(Phase::Common);
                 m.evict_info.reset();
                 st.pins.store(0, Release);
                 return Ok(false);
@@ -241,6 +293,7 @@ impl Pool {
             st.pins.store(0, Release);
             return Err(e);
         }
+        let edge = pt::time_phase(Phase::Reference);
         let _links = held(&self.links);
         let parent = st.parent.load(Acquire);
         self.set_parent_edge(parent, key, id, PID | u64::from(key.page_id));
@@ -249,6 +302,7 @@ impl Pool {
         }
         self.state[parent as usize].children.fetch_sub(1, Relaxed);
         let g = self.write(id);
+        drop(edge);
         pt::life(Life::Evict, pt::PageId::native(key), id, 0);
         pt::lean_event(3);
         g.set_page_key(None);
@@ -260,8 +314,25 @@ impl Pool {
         Ok(true)
     }
     pub fn blank(&self) -> io::Result<Pin<'_>> {
-        let _a = pt::time_phase(Phase::Alloc);
-        for _ in 0..=self.len() * 5 {
+        let _a = pt::time_phase(Phase::Common);
+        if let Some(_turn) = self.frames.clock_turn() {
+            let mut freed = 0;
+
+            for _ in 0..self.len() * 5 {
+                let id = self.frames.fetch_add_clock_hand(1) as u32;
+
+                if self.reclaim(id)? {
+                    freed += 1;
+
+                    if freed == crate::bp::CLOCK_TARGET {
+                        break;
+                    }
+                }
+            }
+
+            pt::batch_done(freed);
+        }
+        {
             // The last pin or the evictor publishes a free slot only after
             // releasing it. Claim the hint before taking the payload latch so
             // an overlapping checkpoint cannot consume a free slot's hint.
@@ -274,8 +345,6 @@ impl Pool {
                     pending: RefCell::new(None),
                 });
             }
-            let id = self.frames.fetch_add_clock_hand(1) as u32;
-            self.reclaim(id)?;
         }
         Err(io::Error::from(io::ErrorKind::WouldBlock))
     }
@@ -302,7 +371,10 @@ impl Pool {
         out
     }
     fn flush_one(&self, id: u32) -> io::Result<()> {
-        let g = self.write(id);
+        let g = {
+            let _ref = pt::time_phase(Phase::Reference);
+            self.write(id)
+        };
         if let Some(k) = g.page_key().filter(|_| g.dirty().load(Acquire)) {
             let image = self.canonical(&g);
             self.cm()
@@ -334,6 +406,7 @@ impl Pool {
         if let Some(d) = &self.directory {
             d.publish(key, id)
         }
+        let _frame = pt::time_phase(Phase::Common);
         self.frames.increment_used();
         self.frames.meta(id).evict_info.update();
         self.frames.record_frame_admission(id);
@@ -342,7 +415,13 @@ impl Pool {
     pub(super) fn hot_read(&self, c: ContainerKey, tag: u64) -> Option<Read> {
         let fix = pt::begin_fix();
         let (id, direct) = {
-            let _t = pt::time_phase(Phase::Translation);
+        let _t = pt::time_phase(
+            if self.directory.is_some() {
+                Phase::Translation
+            } else {
+                Phase::Address
+            }
+        );
             if let Some(d) = &self.directory {
                 (d.get(PageKey::new(c, tag as u32))?, false)
             } else if tag & (PID | COOL) == 0 {
@@ -351,10 +430,16 @@ impl Pool {
                 return None;
             }
         };
-        let g = self.frames.try_get_read_guard(id)?;
+        let g = {
+            let _latch = pt::time_phase(Phase::Latch);
+            self.frames.try_get_read_guard(id).or_else(||{
+                #[cfg(feature="light")] pt::save5(tag,1);
+                None
+            })?
+        };
         let k = {
             let _v = pt::time_phase(Phase::Validate);
-            let k = g.page_key()?;
+            crate::page_access_profile::light(5); let k = g.page_key()?;
             if k.c_key != c
                 || (!direct && k.page_id != tag as u32)
                 || self.state[id as usize].cool.load(Acquire)
@@ -371,11 +456,17 @@ impl Pool {
             pt::jump(pt::Jump::Indirect)
         }
         self.frames.meta(id).evict_info.update();
-        fix.finish(pt::PageId::native(k), id);
+        fix.finish_node(pt::PageId::native(k), || node::level(&g)==0);
         Some(g)
     }
     fn existing(&self, tag: u64, c: ContainerKey) -> Option<(u32, bool)> {
-        let _t = pt::time_phase(Phase::Translation);
+        let _t = pt::time_phase(
+            if self.directory.is_some() {
+                Phase::Translation
+            } else {
+                Phase::Address
+            }
+        );
         let (id, direct) = if let Some(d) = &self.directory {
             (d.get(PageKey::new(c, tag as u32))?, false)
         } else if tag & PID == 0 {
@@ -384,7 +475,7 @@ impl Pool {
             return None;
         };
         let _v = pt::time_phase(Phase::Validate);
-        if !self.pin(id) {
+        crate::page_access_profile::light(5); if !self.pin(id) {
             return None;
         }
         let k = self.frames.meta(id).key();
@@ -411,6 +502,7 @@ impl Pool {
             let tag = guard
                 .as_ref()
                 .map_or_else(|| root.load(Acquire), |p| node::edge(p, parent.unwrap().1));
+            #[cfg(feature="light")] pt::resume5(tag);
             let found = self.existing(tag, c);
             drop(guard);
             if let Some((id, direct)) = found {
@@ -420,6 +512,8 @@ impl Pool {
                     pt::jump(pt::Jump::Indirect)
                 }
                 if self.state[id as usize].cool.load(Acquire) {
+                    let _ref =
+                        pt::time_phase(Phase::Reference);
                     let _links = held(&self.links);
                     if self.state[id as usize].cool.swap(false, AcqRel) {
                         let key = self.frames.meta(id).key().unwrap();
@@ -450,24 +544,33 @@ impl Pool {
             }
             let key = PageKey::new(c, tag as u32);
             pt::jump(pt::Jump::Indirect);
-            let claim = {
-                let _m = pt::time_phase(Phase::Mapping);
-                directory_entry(&self.flights, key)
-            };
-            let flight = match claim {
+            let lookup = pt::time_phase(Phase::Validate);
+
+            crate::page_access_profile::light(8); let flight = match directory_entry(
+                &self.flights, key
+            ) {
                 Entry::Vacant(e) => {
-                    let f = Arc::new(Flight::default());
-                    let _m = pt::time_phase(Phase::Mapping);
+                    drop(lookup);
+                    let _alloc = pt::time_phase(Phase::Alloc);
+                    crate::page_access_profile::light(0); let f = Arc::new(Flight::default());
                     e.insert(f.clone());
                     f
                 }
                 Entry::Occupied(e) => {
                     let f = e.get().clone();
                     drop(e);
+                    drop(lookup);
                     let _w = pt::wait(Wait::InFlight);
                     let mut done = f.done.lock().unwrap();
                     while !*done {
                         done = f.wake.wait(done).unwrap()
+                    }
+                    drop(done);
+                    drop(_w);
+
+                    {
+                        let _release = pt::time_phase(Phase::Alloc);
+                        drop(f);
                     }
                     pt::lean_event(4);
                     continue;
@@ -475,8 +578,10 @@ impl Pool {
             };
             let result = (|| -> io::Result<Option<Pin<'a>>> {
                 {
+                    let _check =
+                        pt::time_phase(Phase::Validate);
                     let _links = held(&self.links);
-                    if read_edge() != tag
+                    crate::page_access_profile::light(5); if read_edge() != tag
                         || self
                             .directory
                             .as_ref()
@@ -487,6 +592,8 @@ impl Pool {
                 }
                 let pin = self.blank()?;
                 {
+                    let _load =
+                        pt::time_phase(Phase::Common);
                     let mut g = self.write(pin.id);
                     #[cfg(test)]
                     self.reads.fetch_add(1, Relaxed);
@@ -494,6 +601,8 @@ impl Pool {
                     pt::lean_event(6);
                     node::check_disk(&g, key.page_id)?;
                 }
+                let _publish =
+                    pt::time_phase(Phase::Reference);
                 let _links = held(&self.links);
                 let newtag = self.tag(pin.id);
                 let g = self.write(pin.id);
@@ -503,7 +612,7 @@ impl Pool {
                 self.install(pin.id, key, parent.map_or(ROOT, |(p, _)| p.id), Life::Load);
                 if self.directory.is_none() {
                     let _r = pt::time_phase(Phase::Reference);
-                    if let Some((p, i)) = parent {
+                    crate::page_access_profile::light(2); if let Some((p, i)) = parent {
                         node::set_edge(&mut self.write(p.id), i, newtag)
                     } else {
                         root.store(newtag, Release)
@@ -512,14 +621,19 @@ impl Pool {
                 Ok(Some(pin))
             })();
             // Notify while the entry still names this flight.
-            *flight.done.lock().unwrap() = true;
             {
-                let _m = pt::time_phase(Phase::Mapping);
+                let _release = pt::time_phase(Phase::Alloc);
+                crate::page_access_profile::light(0); *flight.done.lock().unwrap() = true;
                 if let Entry::Occupied(e) = directory_entry(&self.flights, key) {
                     e.remove();
                 }
+                flight.wake.notify_all();
+                drop(flight);
             }
-            flight.wake.notify_all();
+            #[cfg(feature="light")]
+            if result.as_ref().is_err_and(|e| e.kind()==io::ErrorKind::WouldBlock) {
+                pt::save5(tag,1<<3);
+            }
             if let Some(pin) = result? {
                 pin.pending.replace(Some(fix));
                 return Ok(pin);
@@ -556,7 +670,10 @@ impl Pool {
         new: &[Pin<'_>],
         retired: &[Pin<'_>],
     ) {
-        let _links = held(&self.links);
+        let _links = {
+            let _ref = pt::time_phase(Phase::Reference);
+            held(&self.links)
+        };
         let mut residents = HashMap::new();
         for id in images
             .iter()
@@ -605,13 +722,15 @@ impl Pool {
                             } else {
                                 0
                             };
-                            node::set_edge(&mut p, i, self.tag(child) | flag);
+                            crate::page_access_profile::light(2); node::set_edge(&mut p, i, self.tag(child) | flag);
                         }
                     }
                 }
             }
         }
         for pin in retired {
+            let _unlink =
+                pt::time_phase(Phase::Reference);
             let id = pin.id;
             let k = pin.key();
             let g = self.write(id);
@@ -629,7 +748,9 @@ impl Pool {
         for pin in new {
             let k = pin.key();
             if k.page_id == 0 && self.directory.is_none() {
-                root.store(self.tag(pin.id), Release)
+                let _publish =
+                    pt::time_phase(Phase::Reference);
+                crate::page_access_profile::light(2); root.store(self.tag(pin.id), Release)
             }
         }
     }

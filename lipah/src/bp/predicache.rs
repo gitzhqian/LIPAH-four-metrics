@@ -154,7 +154,7 @@ impl PrediCache {
 
     /// Eviction batch size — kept consistent with the original PT (and
     /// `BufferPoolClock`'s default `EVICTION_BATCH_SIZE`).
-    pub(crate) const EVICT_BATCH: usize = 64;
+    pub(crate) const EVICT_BATCH: usize = super::CLOCK_TARGET;
 
     pub fn new(
         num_frames: usize,
@@ -256,6 +256,7 @@ impl PrediCache {
 
     #[inline]
     pub(crate) fn prefetch_predicted_frames(&self, idx: u32) {
+        let _addr=pt::time_phase(pt::Phase::Address);
         self.fm.prefetch_frame(idx);
     }
 
@@ -269,14 +270,12 @@ impl PrediCache {
 
     #[inline]
     pub(crate) fn try_get_read_guard(&self, index: u32) -> Option<FRGuard> {
-        let _latch = pt::time_phase(pt::Phase::Other);
-        self.fm.try_get_read_guard(index)
+        self.fm.resolve_read::<true>(index)
     }
 
     #[inline]
     pub(crate) fn try_get_write_guard(&self, index: u32, make_dirty: bool) -> Option<FWGuard> {
-        let _latch = pt::time_phase(pt::Phase::Other);
-        self.fm.try_get_write_guard(index, make_dirty)
+        self.fm.resolve_write::<true>(index, make_dirty)
     }
 
     #[inline]
@@ -295,7 +294,7 @@ impl PrediCache {
     }
 
     fn claim_frame(&self, preferred: u32) -> Option<FWGuard> {
-        let _alloc = pt::time_phase(pt::Phase::Alloc);
+        let _alloc = pt::time_phase(pt::Phase::Common);
         if let Some(frame) = self.try_empty_frame(preferred) {
             return Some(frame);
         }
@@ -327,30 +326,136 @@ impl PrediCache {
     // Page fault (mirrors original PT::handle_page_fault_write)
     // ------------------------------------------------------------------
 
+    fn place_home5(&self,mut victim:FWGuard,home:Option<FWGuard>,page_key:PageKey,preferred:u32)->FWGuard {
+        if let Some(mut h) = home {
+            if let Some(k) = h.page_key() {
+                assert_ne!(k, page_key);
+
+                let own=self.preferred_frame(&k);
+                if own!=preferred && own!=victim.frame_id() {
+                    if let Some(empty)=self.try_empty_frame(own) {
+                        self.release_empty_frame(victim);
+                        victim=empty;
+                    }
+                }
+                let dst = victim.frame_id();
+                if dst==own {pt::light(54)}
+
+                // Both frames are exclusively latched.
+                {
+                    let _copy = pt::time_phase(pt::Phase::Move);
+                    victim.page_mut().copy(h.page());
+                }
+
+                // Preserve identity and dirty state.
+                victim.set_page_key(Some(k));
+
+                victim.dirty().store(
+                    h.dirty().load(Ordering::Acquire),
+                    Ordering::Release,
+                );
+
+                // Preserve CLOCK state.
+                if h.evict_info().score() > 0 {
+                    victim.evict_info().update();
+                } else {
+                    victim.evict_info().reset();
+                }
+
+                // Repair the displaced page's mapping.
+                let origin = own;
+
+                self.overflow.repair_at_bucket(
+                    k,
+                    dst,
+                    origin as usize,
+                );
+
+                h.clear();
+
+                #[cfg(feature = "pt_page_access")]
+                life(
+                    Life::Move,
+                    ProfilePageId::native(k),
+                    preferred,
+                    dst,
+                );
+
+                #[cfg(feature = "pt_profile_expand")]
+                self.fm.record_frame_admission(dst);
+
+                if cfg!(feature="light") {
+                    pt::light(
+                        if origin == preferred {
+                            37
+                        } else {
+                            30
+                        }
+                    );
+                } else {
+                    pt::pre_event(7);
+                }
+
+                // The displaced page is resident in dst.
+                // Do not enqueue this frame as free.
+                drop(victim);
+            } else {
+                // Home became empty after the initial search.
+                self.release_empty_frame(victim);
+            }
+
+            // Disk I/O now fills the preferred frame.
+            victim = h;
+        }
+        victim
+    }
+
     pub(crate) fn handle_page_fault_write(
         &self,
         page_key: PageKey,
         preferred: u32,
     ) -> Result<FWGuard, MemPoolStatus> {
-        let _cost_allocinit = pt::time_phase(pt::Phase::Alloc);
+        let _cost_allocinit = pt::time_phase(pt::Phase::Common);
         let mut victim = self.claim_frame(preferred).ok_or(MemPoolStatus::CannotEvictPage)?;
+        // Never wait for a second frame latch.
+        // The caller may already pin this frame.
+        let home = if victim.frame_id() != preferred {
+            self.try_get_write_guard(preferred, false)
+        } else {
+            None
+        };
+
+        let target = if home.is_some() {
+            preferred
+        } else {
+            victim.frame_id()
+        };
         #[cfg(feature = "pt_page_access")]
-        let loading = self.fm.meta(victim.frame_id()).mark_pending_read(page_key);
-        if let Err(idx) = self.overflow.try_insert_at_bucket(page_key, victim.frame_id(), preferred as usize) {
+        let loading = self.fm.meta(target).mark_pending_read(page_key);
+        if let Err(idx) = self.overflow.try_insert_at_bucket(page_key, target, preferred as usize) {
             #[cfg(feature = "pt_page_access")]
             drop(loading);
+            drop(home);
             self.release_empty_frame(victim);
             // Another loader won. Recheck the PID under the frame latch:
             // the bucket lock was released before try_insert returned.
-            let frame = self.try_get_write_guard(idx, false)
-                .filter(|frame| frame.page_key() == Some(page_key));
+            let frame = {
+                let _addr=pt::time_phase(pt::Phase::Address);
+                self.try_get_write_guard(idx, false)
+            }.filter(|frame| {
+                let _check_pid = pt::time_phase(pt::Phase::Validate);
+                frame.page_key() == Some(page_key)
+            });
             return frame.ok_or_else(|| {
                 self.fm.meta(idx).note_failed_page_latch(page_key);
                 MemPoolStatus::FrameWriteLatchGrantFailed
             });
         }
 
-        { let _ref = pt::time_phase(pt::Phase::Reference); victim.set_page_key(Some(page_key)); }
+        victim=self.place_home5(victim,home,page_key,preferred);
+        debug_assert_eq!(target,victim.frame_id());
+
+        { let _ref = pt::time_phase(pt::Phase::Mapping); victim.set_page_key(Some(page_key)); }
 
         if let Err(e) = self
             .fm
@@ -358,8 +463,8 @@ impl PrediCache {
             .get_container(page_key.c_key)
             .read_page(page_key.page_id, &mut victim)
         {
-            { let _ref = pt::time_phase(pt::Phase::Reference); victim.set_page_key(None); }
-            self.overflow.remove(&page_key);
+            { let _ref = pt::time_phase(pt::Phase::Mapping); victim.set_page_key(None); }
+            self.overflow.remove_at_bucket(&page_key,preferred as usize);
             #[cfg(feature = "pt_page_access")]
             drop(loading);
             self.release_empty_frame(victim);
@@ -367,6 +472,13 @@ impl PrediCache {
         }
 
         self.fm.increment_used();
+        pt::light(
+            if target == preferred {
+                28
+            } else {
+                29
+            }
+        );
         victim.evict_info().reset();
         #[cfg(feature = "pt_page_access")]
         life(Life::Load, ProfilePageId::native(page_key), victim.frame_id(), 0);
@@ -440,7 +552,7 @@ impl PrediCache {
             let _cost_pagemove = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Move);
             victim_guard.page_mut().copy(current_guard.page());
             drop(_cost_pagemove);
-            let repair = pt::time_phase(pt::Phase::Reference);
+            let repair = pt::time_phase(pt::Phase::Mapping);
             victim_guard.set_page_key(Some(page_key));
             drop(repair);
             victim_guard.dirty().store(
@@ -451,7 +563,7 @@ impl PrediCache {
 
             // Insert at the preferred bucket (already promoted to pref frame).
             self.overflow.repair_at_bucket(page_key, victim_idx, pref as usize);
-            let reclaim = pt::time_phase(pt::Phase::Alloc);
+            let reclaim = pt::time_phase(pt::Phase::Common);
             current_guard.clear();
             self.enqueue_free_frame(current_idx);
             drop(reclaim);
@@ -464,7 +576,11 @@ impl PrediCache {
             life(Life::Move, ProfilePageId::native(page_key), current_idx, victim_idx);
             #[cfg(feature = "pt_profile_expand")]
             self.fm.record_frame_admission(victim_idx);
-            return Ok(victim_guard);
+            if cfg!(feature="light") {
+                pt::light(31);
+            } else {
+                pt::pre_event(7);
+            } return Ok(victim_guard);
         }
 
         // Demotion: swap contents with the occupied preferred frame.
@@ -478,7 +594,7 @@ impl PrediCache {
         current_guard.page_mut().copy(victim_guard.page());
         victim_guard.page_mut().copy(&temp);
         drop(_cost_pagemove);
-        let repair = pt::time_phase(pt::Phase::Reference);
+        let repair = pt::time_phase(pt::Phase::Mapping);
 
         victim_guard.set_page_key(Some(page_key));
         current_guard.set_page_key(Some(other_key));
@@ -495,7 +611,7 @@ impl PrediCache {
         // After swap: page_key is now at pref (victim_idx), other_key is at current_idx.
         // Insert page_key at the preferred bucket; for other_key, use its own preferred frame.
         self.overflow.repair_at_bucket(page_key, victim_idx, pref as usize);
-        let other_pref = { let _t=pt::time_phase(pt::Phase::Translation); self.preferred_frame(&other_key) };
+        let other_pref = { let _t=pt::time_phase(pt::Phase::Validate); self.preferred_frame(&other_key) };
         self.overflow.repair_at_bucket(other_key, current_idx, other_pref as usize);
 
         #[cfg(feature = "pt_page_access")]
@@ -509,7 +625,11 @@ impl PrediCache {
             self.fm.record_frame_admission(victim_idx);
             self.fm.record_frame_admission(current_idx);
         }
-        drop(current_guard);
+        drop(current_guard); if cfg!(feature="light") {
+            pt::light(32);
+        } else {
+            pt::pre_event(7);
+        }
         Ok(victim_guard)
     }
 
@@ -539,17 +659,18 @@ impl PrediCache {
                 self.try_get_read_guard(idx).map(|g| (idx, g))
             });
 
-        let pref_free_hint = {
-            let _predict = pt::time_phase(pt::Phase::Translation);
-            self.frame_is_free(pref)
-        };
-
+        #[cfg(feature="light")]
+        pt::prediction5(match &result {
+            Some(Some((idx,_)))=>if *idx==pref {1} else {2},
+            Some(None)=>0,
+            None=>3
+        });
         match result {
             Some(Some((idx, g))) => {
-                // The map lookup is mandatory. The route counts whether it
+                // The map lookup is mandatory. The hit counter records whether it
                 // confirmed the predicted frame or redirected the read.
                 if { let _v=pt::time_phase(pt::Phase::Validate); idx == pref } {
-                    pt::direct_route();
+                    pt::pre_event(1); pt::jump(pt::Jump::Indirect);
                 } else {
                     pt::jump(pt::Jump::Predict);
                 }
@@ -576,14 +697,16 @@ impl PrediCache {
                 // swap-promotions are rare. Setting either to `u32::MAX`
                 // effectively disables that branch.
                 if idx != pref {
-                    let denom = if pref_free_hint {
+                    let decision=pt::time_phase(pt::Phase::Move);
+                    let denom = if self.frame_is_free(pref) {
                         Self::promote_prob_no_demote()
                     } else {
                         Self::promote_prob_demote()
                     };
                     let should_promote = Self::promote_roll(denom);
+                    drop(decision);
 
-                    if should_promote {
+                    if should_promote { pt::pre_event(6);
                         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
                         self.profile
                             .promotions_attempted
@@ -595,7 +718,7 @@ impl PrediCache {
                             .fetch_add(1, Ordering::Relaxed);
 
                         let upgraded = {
-                            let _latch = pt::time_phase(pt::Phase::Other);
+                            let _latch = pt::time_phase(pt::Phase::Latch);
                             g.try_upgrade(false)
                         };
                         match upgraded {
@@ -648,6 +771,12 @@ impl PrediCache {
             });
 
 
+        #[cfg(feature="light")]
+        pt::prediction5(match &result {
+            Some(Some((idx,_)))=>if *idx==pref {1} else {2},
+            Some(None)=>0,
+            None=>3
+        });
         match result {
             Some(Some((idx, g))) => {
                 g.evict_info().update();
@@ -663,21 +792,21 @@ impl PrediCache {
                         .fetch_add(1, Ordering::Relaxed);
                 }
 
+                if idx==pref {pt::pre_event(1)}
                 // See read-path comment above for the promotion knob model;
                 // same rolls here (`pt_set_promote_probs` / env vars).
                 if { let _v=pt::time_phase(pt::Phase::Validate); idx != pref } {
-                    let pref_is_free = {
-                        let _predict = pt::time_phase(pt::Phase::Translation);
-                        self.frame_is_free(pref)
-                    };
+                    let decision=pt::time_phase(pt::Phase::Move);
+                    let pref_is_free=self.frame_is_free(pref);
                     let denom = if pref_is_free {
                         Self::promote_prob_no_demote()
                     } else {
                         Self::promote_prob_demote()
                     };
                     let should_promote = Self::promote_roll(denom);
+                    drop(decision);
 
-                    if should_promote {
+                    if should_promote { pt::pre_event(6);
                         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
                         self.profile
                             .promotions_attempted
@@ -731,7 +860,7 @@ impl MemPool for PrediCache {
     }
 
     fn create_new_page_for_write(&self, c_key: ContainerKey) -> Result<FWGuard, MemPoolStatus> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
         let _macro_timer = macro_profile_scoped(BpMacroOp::CreateNewPage);
         self.stats.inc_new_page();
         self.create_attempts.fetch_add(1, Ordering::Relaxed);
@@ -745,7 +874,7 @@ impl MemPool for PrediCache {
         let container = self.fm.container_manager().get_container(c_key);
         let candidate_id = container.num_pages() as PageId;
         let preferred = {
-            let _translate = pt::time_phase(pt::Phase::Translation);
+            let _translate = pt::time_phase(pt::Phase::Validate);
             self.preferred_frame(&PageKey::new(c_key, candidate_id))
         };
         let mut victim = match self.claim_frame(preferred) {
@@ -764,7 +893,7 @@ impl MemPool for PrediCache {
         } else {
             // A concurrent creator advanced the counter after the reservation.
             let actual = {
-                let _translate = pt::time_phase(pt::Phase::Translation);
+                let _translate = pt::time_phase(pt::Phase::Validate);
                 self.preferred_frame(&page_key)
             };
             if actual != victim.frame_id() {
@@ -781,10 +910,15 @@ impl MemPool for PrediCache {
 
         // Insert into the overflow table at the preferred bucket so future lookups find it.
         // so we must explicitly use the preferred slot as the bucket.
+        if victim.frame_id()!=pref {
+            let h=self.try_get_write_guard(pref,false);
+            victim=self.place_home5(victim,h,page_key,pref);
+        }
+        pt::light(if victim.frame_id()==pref{55}else{56});
         self.overflow.insert_at_bucket(page_key, victim.frame_id(), pref as usize);
 
         victim.set_id(page_id);
-        { let _ref = pt::time_phase(pt::Phase::Reference); victim.set_page_key(Some(page_key)); }
+        { let _ref = pt::time_phase(pt::Phase::Mapping); victim.set_page_key(Some(page_key)); }
         victim.dirty().store(true, Ordering::Release);
         victim.evict_info().reset();
         self.fm.increment_used();
@@ -821,22 +955,25 @@ impl MemPool for PrediCache {
     }
 
     fn get_page_for_write(&self, key: PageFrameKey) -> Result<FWGuard, MemPoolStatus> {
+        let _whole=pt::opm_scope(3);
         let _cost_other = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Other);
         let _macro_timer = macro_profile_scoped(BpMacroOp::GetPageWrite);
         self.stats.inc_write_count();
         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
         self.profile.total_writes.fetch_add(1, Ordering::Relaxed);
 
-        let translate=pt::time_phase(pt::Phase::Translation);
+        let translate=pt::time_phase(pt::Phase::Validate);
         let page_key = key.p_key();
-        let pref = self.preferred_frame(&page_key);
-        self.prefetch_predicted_frames(pref);
+        pt::pre_event(0); let pref = self.preferred_frame(&page_key);
         drop(translate);
+        #[cfg(feature="light")] pt::prefetch5();
+        self.prefetch_predicted_frames(pref);
         self.get_page_for_write_slow(page_key, pref)
     }
 
     #[inline]
     fn get_page_for_read(&self, key: PageFrameKey) -> Result<FRGuard, MemPoolStatus> {
+        let _whole=pt::opm_scope(2);
         let _cost_other = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Other);
         let _macro_timer = macro_profile_scoped(BpMacroOp::GetPageRead);
         self.stats.inc_read_count();
@@ -844,13 +981,14 @@ impl MemPool for PrediCache {
         self.profile.total_reads.fetch_add(1, Ordering::Relaxed);
 
         let (page_key, pref) = {
-            let _translation = pt::time_phase(pt::Phase::Translation);
+            let _translation = pt::time_phase(pt::Phase::Validate);
             let page_key = key.p_key();
-            let pref = self.preferred_frame(&page_key);
-            self.prefetch_predicted_frames(pref);
+            pt::pre_event(0); let pref = self.preferred_frame(&page_key);
             (page_key, pref)
         };
 
+        #[cfg(feature="light")] pt::prefetch5();
+        self.prefetch_predicted_frames(pref);
         self.get_page_for_read_slow(page_key, pref)
     }
 
@@ -881,10 +1019,11 @@ impl MemPool for PrediCache {
         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
         self.profile.total_reads.fetch_add(1, Ordering::Relaxed);
 
+        let _whole=pt::opm_scope(4);
         let _management = pt::time_phase(pt::Phase::Other);
-        let predict = pt::time_phase(pt::Phase::Translation);
+        let predict = pt::time_phase(pt::Phase::Validate);
         let page_key = key.p_key();
-        let pref = self.preferred_frame(&page_key);
+        pt::pre_event(0); let pref = self.preferred_frame(&page_key);
         drop(predict);
 
         // 2×2 axis 2: hot-path bypass. Default (no `pc_bypass`) runs the
@@ -894,7 +1033,7 @@ impl MemPool for PrediCache {
         {
             // (1) predictFrame: prefetch meta + page-payload cachelines for pref.
             // No latch yet — that would cost a CAS even when the slow path runs.
-            let resolve = pt::time_phase(pt::Phase::Translation);
+            let resolve = pt::time_phase(pt::Phase::Address);
             let idx = pref as usize;
             let meta = self.fm.metas.get_ptr(idx);
             let page = self.fm.pages.get_ptr(idx);
@@ -909,20 +1048,20 @@ impl MemPool for PrediCache {
             //     flight.
             if { let _v=pt::time_phase(pt::Phase::Validate); frame_id_opt == Some(pref) } {
                 let acquired = {
-                    let _latch = pt::time_phase(pt::Phase::Other);
+                    let _latch = pt::time_phase(pt::Phase::Latch);
                     FrameReadGuard::try_new(meta, page)
                 };
                 if let Some(g) = acquired {
                     let hit = pt::time_phase(pt::Phase::Validate);
                     if g.page_key() == Some(page_key) {
                         drop(hit);
-                        pt::direct_route();
+                        pt::pre_event(1); pt::jump(pt::Jump::Indirect);
                         g.evict_info().update();
                         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
                         self.profile
                             .preferred_frame_hits
                             .fetch_add(1, Ordering::Relaxed);
-                        drop(_management);
+                        drop(_management); drop(_whole);
                         return Ok(f(g.page()));
                     }
                     // Key flipped under us; drop guard and try the non-pref path.
@@ -936,21 +1075,22 @@ impl MemPool for PrediCache {
             //      latch fails or the page key flipped (rare, concurrent
             //      eviction/promotion).
             if let Some(frame_id) = frame_id_opt {
-                let resolve = pt::time_phase(pt::Phase::Translation);
+                let resolve = pt::time_phase(pt::Phase::Address);
                 let i = frame_id as usize;
                 let other_meta = self.fm.metas.get_ptr(i);
                 let other_page = self.fm.pages.get_ptr(i);
                 drop(resolve);
                 let acquired = {
-                    let _latch = pt::time_phase(pt::Phase::Other);
+                    let _latch = pt::time_phase(pt::Phase::Latch);
                     FrameReadGuard::try_new(other_meta, other_page)
                 };
                 if let Some(g) = acquired {
                     let hit = pt::time_phase(pt::Phase::Validate);
                     if g.page_key() == Some(page_key) {
+                        let predicted = frame_id == pref;
                         drop(hit);
-                        if frame_id == pref {
-                            pt::direct_route();
+                        if predicted {
+                            pt::pre_event(1); pt::jump(pt::Jump::Indirect);
                         } else {
                             pt::jump(pt::Jump::Predict);
                         }
@@ -959,7 +1099,7 @@ impl MemPool for PrediCache {
                         self.profile
                             .overflow_chain_hits
                             .fetch_add(1, Ordering::Relaxed);
-                        drop(_management);
+                        drop(_management); drop(_whole);
                         return Ok(f(g.page()));
                     }
                 }
@@ -976,16 +1116,18 @@ impl MemPool for PrediCache {
             // the metadata array rather than in-page hints.
             let validation = pt::time_phase(pt::Phase::Validate);
             if self.fm.meta(pref).key() == Some(page_key) {
-                if let Some(g) = { let _latch = pt::time_phase(pt::Phase::Other); self.fm.try_get_read_guard(pref) } {
+                if let Some(g) =
+                    self.fm.resolve_read::<true>(pref)
+                {
                     if g.page_key() == Some(page_key) {
                         drop(validation);
-                        pt::direct_route();
+                        pt::pre_event(1); pt::direct_route();
                         g.evict_info().update();
                         #[cfg(any(feature = "pt_profile", feature = "pt_counts"))]
                         self.profile
                             .preferred_frame_hits
                             .fetch_add(1, Ordering::Relaxed);
-                        drop(_management);
+                        drop(_management); drop(_whole);
                         return Ok(f(g.page()));
                     }
                     // Key flipped under us; drop and fall through to slow path.
@@ -995,8 +1137,8 @@ impl MemPool for PrediCache {
 
         // (4)+(5) Real slow path / page fault — does its own OLC lookup with
         //     retry, handles eviction races, and runs probabilistic promotion.
-        let g = self.get_page_for_read_slow(page_key, pref)?;
-        drop(_management);
+        pt::pre_event(9); let g = self.get_page_for_read_slow(page_key, pref)?;
+        drop(_management); drop(_whole);
         Ok(f(g.page()))
     }
 
@@ -1186,6 +1328,100 @@ mod tests {
     }
 
     #[test]
+    fn home3_dirty_busy_and_duplicate() {
+        let bp=get_test_predicache(8);
+        let c=ContainerKey::new(0,0);
+        let mut keys=Vec::new();
+
+        for i in 0..17 {
+            let mut w=bp.create_new_page_for_write(c).unwrap();
+            w[0]=i;
+            keys.push(w.page_frame_key().unwrap());
+        }
+
+        bp.flush_all_and_reset().unwrap();
+
+        let home=|k:PageFrameKey|bp.preferred_frame(&k.p_key());
+
+        let x=*keys.iter().find(
+            |&&x|keys.iter().filter(
+                |&&y|home(y)==home(x)
+            ).count()>=3
+        ).unwrap();
+
+        let mut same=keys.into_iter().filter(
+            |&k|home(k)==home(x) && k!=x
+        );
+
+        let (y,z)=(same.next().unwrap(),same.next().unwrap());
+
+        let mut pin=bp.get_page_for_write(x).unwrap();
+        pin[0]=211;
+
+        assert_ne!(
+            bp.get_page_for_read(y).unwrap().frame_id(),
+            home(x)
+        );
+
+        drop(pin);
+
+        drop(
+            bp.handle_page_fault_write(
+                y.p_key(),
+                home(y)
+            ).unwrap()
+        );
+
+        assert_eq!(
+            bp.meta(home(x)).key(),
+            Some(x.p_key())
+        );
+
+        assert_eq!(
+            bp.get_page_for_read(z).unwrap().frame_id(),
+            home(x)
+        );
+
+        assert_eq!(bp.fm.used_frames(),3);
+
+        #[cfg(feature="preadpwrite_sync")]
+        {
+            let bad=(100..10000)
+                .map(|n|PageKey::new(c,n))
+                .find(|k|bp.preferred_frame(k)==home(z))
+                .unwrap();
+
+            assert!(matches!(
+                bp.handle_page_fault_write(bad,home(z)),
+                Err(MemPoolStatus::FileManagerError(_))
+            ));
+
+            assert!(
+                bp.overflow.lookup_with_bucket(
+                    &bad,
+                    home(z) as usize
+                ).is_none()
+            );
+
+            assert_eq!(bp.fm.used_frames(),3);
+
+            assert_eq!(
+                bp.get_page_for_read(z).unwrap()[0],
+                z.p_key().page_id as u8
+            );
+        }
+
+        unsafe { bp.run_checks() };
+
+        bp.flush_all_and_reset().unwrap();
+
+        assert_eq!(
+            bp.get_page_for_read(x).unwrap()[0],
+            211
+        );
+    }
+
+    #[test]
     fn initial_placement_on_create_and_fault() {
         let bp = get_test_predicache(64);
         let container = ContainerKey::new(0, 0);
@@ -1197,9 +1433,12 @@ mod tests {
             let old = bp.meta(preferred).key();
             let mut g = bp.create_new_page_for_write(container).unwrap();
             assert_eq!(g.page_key(), Some(key));
-            assert_eq!(g.frame_id() == preferred, old.is_none());
-            if old.is_some() {
-                assert_eq!(bp.meta(preferred).key(), old);
+            assert_eq!(g.frame_id(),preferred);
+            if let Some(k)=old {
+                let loc=bp.overflow.lookup_with_bucket(&k,bp.preferred_frame(&k) as usize).unwrap();
+                assert_ne!(loc,preferred);
+                assert_eq!(bp.meta(loc).key(),Some(k));
+                assert!(bp.try_get_read_guard(loc).unwrap().dirty().load(Ordering::Acquire));
                 create_collisions += 1;
             }
             g[0] = id as u8;
@@ -1215,10 +1454,16 @@ mod tests {
             let g = bp.get_page_for_read(*key).unwrap();
             assert_eq!(g.page_key(), Some(key.p_key()));
             assert_eq!(g[0], key.p_key().page_id as u8);
-            assert_eq!(g.frame_id() == preferred, old.is_none());
+            assert_eq!(g.frame_id(), preferred);
             assert!(!g.dirty().load(Ordering::Acquire));
             if old.is_some() {
-                assert_eq!(bp.meta(preferred).key(), old);
+                let k=old.unwrap();
+                let dst=bp.overflow.lookup_with_bucket(
+                    &k,
+                    bp.preferred_frame(&k) as usize
+                ).unwrap();
+                assert_ne!(dst,preferred);
+                assert_eq!(bp.meta(dst).key(),Some(k));
                 fault_collisions += 1;
             }
         }

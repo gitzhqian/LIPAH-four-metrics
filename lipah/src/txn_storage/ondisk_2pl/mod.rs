@@ -584,12 +584,12 @@ impl NoWaitTxn {
         // println!("Hint: {}, Actual: {}", p_hint, p_addr);
         // Rewrite the physical address in the secondary index. The last 8 bytes should be updated with the new physical address.
         if let Some(p_hint) = hint {
-            let stale = { let _v = pt::time_phase(pt::Phase::Validate); p_hint != _p_addr };
+            crate::page_access_profile::light(5); let stale = { let _v = pt::time_phase(pt::Phase::Validate); p_hint != _p_addr };
             if stale {
                 let _cost = pt::time_phase(pt::Phase::Reference);
                 let val = [p_key, &_p_addr.to_bytes()].concat();
                 let moved_page = p_hint.page_id != _p_addr.page_id;
-                si.cursor.opportunistic_update(&val, moved_page);
+                crate::page_access_profile::light(2); si.cursor.opportunistic_update(&val, moved_page);
                 if moved_page { si.page_hint_failed += 1; } else { si.frame_hint_failed += 1; }
             } else { si.hint_worked += 1; }
         }
@@ -3267,16 +3267,19 @@ const FRAME_BITS: u32 = 31 - SLOT_BITS;
 const FRAME_MASK: u32 = (1 << FRAME_BITS) - 1;
 
 fn secondary_reference(mut key: Vec<u8>) -> Vec<u8> {
-    // Keep native snapshots portable across mechanisms.
-    let _cost = SLOT_HINTS.then(|| pt::time_phase(pt::Phase::Reference));
-    key.extend_from_slice(&RecordHandle::default().to_bytes());
+    // Initializing the empty hint slot.
+    // Existing live hint updates remain Reference.
+    let _init = SLOT_HINTS.then(||
+        pt::time_phase(pt::Phase::Alloc)
+    );
+    if SLOT_HINTS {pt::light(0)} key.extend_from_slice(&RecordHandle::default().to_bytes());
     key
 }
 
 fn native_position(pid: u32, frame: u32, slot: u32) -> RecordHandle {
     if SLOT_HINTS {
         let _scope = pt::time_phase(pt::Phase::Reference);
-        if frame <= FRAME_MASK && slot > 0 && slot < (1 << SLOT_BITS) {
+        crate::page_access_profile::light(2); if frame <= FRAME_MASK && slot > 0 && slot < (1 << SLOT_BITS) {
             let packed = SLOT_TAG | (slot << FRAME_BITS) | frame;
             if packed != u32::MAX {
                 return RecordHandle::new(pid, packed);
@@ -3305,7 +3308,7 @@ fn record_slot(page: &crate::page::Page, key: &[u8], hint: Option<(RecordHandle,
                 && !(page.has_foster_child() && i == page.foster_child_slot_id())
                 && page.get_raw_key(i) == key
         };
-        pt::hint_event(if valid { pt::HintEvent::SlotHit } else { pt::HintEvent::SlotMiss });
+        crate::page_access_profile::light(5); pt::hint_event(if valid { pt::HintEvent::SlotHit } else { pt::HintEvent::SlotMiss });
         if valid { return Some(i); }
     }
     let i = page.upper_bound_slot_id(&BTreeKey::new(key)) - 1;

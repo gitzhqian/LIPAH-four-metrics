@@ -531,7 +531,8 @@ where
             }
             TPCCStatus::SystemAbort => {
                 log_info!("SystemAbort");
-                std::thread::sleep(Duration::from_nanos(
+                #[cfg(feature="light")] let _backoff=crate::page_access_profile::slow(8);
+        std::thread::sleep(Duration::from_nanos(
                     gen_truncated_randomized_exponential_backoff(attempts),
                 ));
                 attempts += 1;
@@ -616,6 +617,7 @@ where
         barrier.wait(); // Wait for all threads to be ready
         if let Some(ready) = monitor_barrier { ready.wait(); }
 
+        #[cfg(feature="light")] let _pmu=crate::page_access_profile::pmu();
         while flag.load(Ordering::Acquire) {
             #[cfg(feature = "pt_page_access")]
             let logical_start = if monitor_barrier.is_some() {

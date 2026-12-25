@@ -40,10 +40,19 @@ def validate(directory, page_stats):
     if page_stats == "off":
         check((summary / "profile-mode").read_text().strip() == "txn-only", "off mode")
         for name in ("frame_use", "page_residency", "access_method", "manage_overhead",
-                     "hint_usage", "frame_space", "space_samples", "lean_space_samples", "space_overhead", "lean_events"):
+                     "management_detail", "hint_usage", "frame_space", "space_samples", "lean_space_samples", "space_overhead", "lean_events"):
             check(not (summary / (name + ".csv")).exists(), "unexpected " + name)
         return
     check(page_stats == "on", "expected on or off")
+    timed = not (
+        summary / "management-timing-disabled"
+    ).exists()
+
+    for name in ("manage_overhead", "management_detail"):
+        check(
+            (summary / (name + ".csv")).is_file() == timed,
+            name + " timing switch"
+        )
     paths = records(summary / "access_method.csv")
     check(paths and all(r["backend"] == mode for r in paths), "access backend")
     hints = summary / "hint_usage.csv"

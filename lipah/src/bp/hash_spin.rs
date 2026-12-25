@@ -13,7 +13,7 @@ fn spin<T>(mut acquire: impl FnMut() -> TryLockResult<T>) -> T {
         Err(TryLockError::Poisoned(_)) => panic!("poisoned spin bucket"),
         Err(TryLockError::WouldBlock) => {}
     }
-    let _wait = pt::wait(pt::Wait::Lock);
+    let _wait = pt::mapping_contention();
     loop {
         std::hint::spin_loop();
         match acquire() {
@@ -27,6 +27,8 @@ fn spin<T>(mut acquire: impl FnMut() -> TryLockResult<T>) -> T {
 pub(super) struct SpinTable {
     buckets: Box<[RwLock<Chain>]>,
     hasher: RandomState,
+    #[cfg(feature = "pt_page_access")]
+    capacity: Option<std::sync::atomic::AtomicUsize>,
 }
 
 fn find(chain: &Chain, key: PageKey) -> Option<u32> {
@@ -35,8 +37,20 @@ fn find(chain: &Chain, key: PageKey) -> Option<u32> {
 
 impl SpinTable {
     pub(super) fn new(frames: usize) -> Self {
+        let _create = pt::time_phase(pt::Phase::Mapping);
         let count = (2 * frames).next_power_of_two();
-        Self { buckets: (0..count).map(|_| RwLock::default()).collect(), hasher: RandomState::new() }
+        Self {
+            buckets: (0..count)
+                .map(|_| RwLock::default())
+                .collect(),
+            hasher: RandomState::new(),
+
+            #[cfg(feature = "pt_page_access")]
+            capacity: (
+                std::env::var("TPCC_PAGE_STATS").as_deref()
+                    != Ok("off")
+            ).then(Default::default),
+        }
     }
 
     fn bucket(&self, key: PageKey) -> &RwLock<Chain> {
@@ -53,18 +67,49 @@ impl SpinTable {
         spin(|| bucket.try_write())
     }
 
-    pub(super) fn lookup(chain: &Chain, key: PageKey) -> Option<u32> { find(chain, key) }
+    pub(super) fn lookup(
+        chain: &Chain,
+        key: PageKey,
+    ) -> Option<u32> {
+        let _resolve = pt::time_phase(pt::Phase::Translation);
+        find(chain, key)
+    }
+
+    pub(super) fn push(
+        &self,
+        chain: &mut Chain,
+        key: PageKey,
+        frame: u32,
+    ) {
+        #[cfg(feature = "pt_page_access")]
+        let before = chain.capacity();
+
+        chain.push((key, frame));
+
+        #[cfg(feature = "pt_page_access")]
+        if chain.capacity() != before {
+            if let Some(total) = &self.capacity {
+                let _stats = pt::time_phase(pt::Phase::Other);
+
+                total.fetch_add(
+                    chain.capacity() - before,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
+        }
+    }
 
     pub(super) fn get(&self, key: PageKey) -> Option<u32> {
-        let _time = pt::time_phase(pt::Phase::Translation);
-        find(&self.reader(key), key)
+        let _time = pt::time_phase(pt::Phase::Mapping);
+        let chain = self.reader(key);
+        Self::lookup(&chain, key)
     }
 
     pub(super) fn publish(&self, key: PageKey, frame: u32) {
         let _time = pt::time_phase(pt::Phase::Mapping);
         let mut chain = self.writer(key);
         assert!(find(&chain, key).is_none(), "duplicate new page");
-        chain.push((key, frame));
+        self.push(&mut chain, key, frame);
     }
 
     pub(super) fn remove_if(&self, key: PageKey, frame: u32) -> bool {
@@ -89,8 +134,10 @@ impl SpinTable {
     #[cfg(feature = "pt_page_access")]
     pub(super) fn space_counts(&self, space: &mut pt::Space) {
         space.map = std::mem::size_of_val(&*self.buckets);
-        for bucket in &self.buckets {
-            space.map += spin(|| bucket.try_read()).capacity() * std::mem::size_of::<(PageKey, u32)>();
+        if let Some(total) = &self.capacity {
+            space.map += total.load(
+                std::sync::atomic::Ordering::Relaxed
+            ) * std::mem::size_of::<(PageKey, u32)>();
         }
     }
 }

@@ -21,9 +21,7 @@ const MAX_WRITE_SPIN: u32 = 1_000_000;
 
 #[inline]
 fn load_validation_version(bucket: &Bucket) -> u64 {
-    // Reading a version is validation work. The contended slow path
-    // accounts for the time spent waiting to acquire the bucket.
-    let _validation = pt::time_phase(pt::Phase::Validate);
+    // Optimistic lookup is already covered by Validate.
     bucket.version.load(Ordering::Acquire)
 }
 
@@ -72,32 +70,54 @@ impl Bucket {
         v & LOCK_BIT != 0
     }
 
-    /// Try to acquire the write lock (set MSB). Returns true on success.
+    /// Acquire a bucket writer lock and measure contention.
     #[inline]
-    fn try_lock(&self) -> bool {
-        let mut v = self.version.load(Ordering::Acquire);
-        for _ in 0..MAX_WRITE_SPIN {
-            if Self::is_locked(v) {
-                std::hint::spin_loop();
-                v = self.version.load(Ordering::Acquire);
-                continue;
+    fn lock(&self) {
+        pt::light(47); // Both normal writers and exclusive read fallbacks
+        let _mapping = pt::time_phase(pt::Phase::Mapping);
+        let mut blocked = None;
+
+        loop {
+            let mut v = self.version.load(Ordering::Acquire);
+
+            for _ in 0..MAX_WRITE_SPIN {
+                if Self::is_locked(v) {
+                    blocked.get_or_insert_with(
+                        pt::mapping_contention
+                    );
+
+                    std::hint::spin_loop();
+                    v = self.version.load(Ordering::Acquire);
+                    continue;
+                }
+
+                match self.version.compare_exchange_weak(
+                    v,
+                    v | LOCK_BIT,
+                    Ordering::Acquire,
+                    Ordering::Acquire,
+                ) {
+                    Ok(_) => return,
+
+                    Err(actual) => {
+                        blocked.get_or_insert_with(
+                            pt::mapping_contention
+                        );
+
+                        v = actual;
+                    }
+                }
             }
-            match self.version.compare_exchange_weak(
-                v,
-                v | LOCK_BIT,
-                Ordering::Acquire,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return true,
-                Err(actual) => v = actual,
-            }
+
+            std::hint::spin_loop();
         }
-        false
     }
 
     /// Release the write lock and bump version.
     #[inline]
     fn unlock(&self) {
+        let _mapping =
+            pt::time_phase(pt::Phase::Mapping);
         let v = self.version.load(Ordering::Acquire);
         debug_assert!(Self::is_locked(v));
         self.version
@@ -118,6 +138,8 @@ impl OptimisticPageMap {
             SPACE_NODES.load(Ordering::Relaxed)*std::mem::size_of::<ChainNode>()
     }
     pub fn new(num_buckets: usize) -> Self {
+        let _directory =
+            pt::time_phase(pt::Phase::Mapping);
         let buckets = (0..num_buckets).map(|_| Bucket::new()).collect();
         Self {
             num_buckets,
@@ -138,6 +160,7 @@ impl OptimisticPageMap {
 
     #[inline]
     fn bucket_index(&self, key: &PageKey) -> usize {
+        let _hash = pt::time_phase(pt::Phase::Validate);
         #[cfg(feature = "pc_prefix_hash")]
         {
             let c_hash = hash_u64(key.c_key.as_u32() as u64);
@@ -165,16 +188,20 @@ impl OptimisticPageMap {
     /// `bucket_index(key)`).
     #[inline]
     pub fn lookup_with_bucket(&self, key: &PageKey, bucket_idx: usize) -> Option<u32> {
+        pt::pre_event(2); let _coarse=pt::opm_scope(0);
         let _cost_translation = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Translation);
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
         for _ in 0..MAX_READ_RETRIES {
-            let v1 = load_validation_version(bucket);
+            let _pre_versions = pt::time_phase(pt::Phase::Validate);
+            let v1 = {pt::pre_event(3); load_validation_version(bucket)};
             if Bucket::is_locked(v1) {
+                pt::pre_event(4); pt::note_wait_only();
                 continue;
             }
             let result = unsafe {
+                let _slot = pt::time_phase(pt::Phase::Translation);
                 let inlined = (*bucket.inlined.get()).clone();
                 if let Some((k, v)) = &inlined {
                     if k == key {
@@ -186,12 +213,13 @@ impl OptimisticPageMap {
                     Self::lookup_chain(&bucket.chain_head, key, &guard)
                 }
             };
-            let v2 = load_validation_version(bucket);
+            let v2 = {pt::pre_event(3); load_validation_version(bucket)};
             if v1 == v2 {
                 return result;
             }
+            pt::pre_event(4); pt::note_wait_only();
         }
-        self.lookup_slow(key, idx, &guard)
+        pt::pre_event(5); self.lookup_slow(key, idx, &guard)
     }
 
     #[inline]
@@ -221,11 +249,7 @@ impl OptimisticPageMap {
         let bucket = &self.buckets[idx];
         // Acquire the lock to get a consistent read — this is the cold path
         // so the extra cost is acceptable.
-        let mut blocked = None;
-        while !bucket.try_lock() {
-            blocked.get_or_insert_with(pt::note_wait_only);
-            std::hint::spin_loop();
-        }
+        bucket.lock();
 
         let result = unsafe {
             let inlined = &*bucket.inlined.get();
@@ -281,6 +305,7 @@ impl OptimisticPageMap {
     where
         F: FnMut(u32) -> Option<R>,
     {
+        pt::pre_event(2); let _coarse=pt::opm_scope(1);
         let _lookup = pt::time_phase(pt::Phase::Translation);
         let (idx, bucket) = {
             let idx = bucket_idx % self.num_buckets;
@@ -289,39 +314,41 @@ impl OptimisticPageMap {
         let guard = crossbeam_epoch::pin();
 
         for _ in 0..MAX_READ_RETRIES {
-            let v1 = load_validation_version(bucket);
+            let _pre_versions = pt::time_phase(pt::Phase::Validate);
+            let v1 = {pt::pre_event(3); load_validation_version(bucket)};
             if Bucket::is_locked(v1) {
-                pt::note_wait_only();
+                pt::pre_event(4); pt::note_wait_only();
                 continue;
             }
 
             let frame_id = unsafe {
+                let _slot = pt::time_phase(pt::Phase::Translation);
                 let inlined = (*bucket.inlined.get()).clone();
                 match &inlined {
                     Some((k, v)) if k == key => Some(*v),
                     _ => Self::lookup_chain(&bucket.chain_head, key, &guard),
                 }
             };
-            let v2 = load_validation_version(bucket);
-            if v1 != v2 {
+            let v2 = {pt::pre_event(3); load_validation_version(bucket)};
+            if v1 != v2 { pt::pre_event(4); pt::note_wait_only();
                 continue;
             }
             match frame_id {
                 Some(id) => {
-                    let applied = f(id);
-                    let v3 = load_validation_version(bucket);
+                    let applied = { let _address = pt::time_phase(pt::Phase::Address); f(id) };
+                    let v3 = {pt::pre_event(3); load_validation_version(bucket)};
                     if v1 == v3 {
                         return Some(applied);
                     }
                     // Version changed mid-closure: discard R (drops any
                     // latch/resource) and retry with a fresh lookup.
-                    drop(applied);
+                    pt::pre_event(4); pt::note_wait_only(); drop(applied);
                 }
                 None => return None,
             }
         }
 
-        self.get_apply_slow(key, idx, f, &guard)
+        pt::pre_event(5); self.get_apply_slow(key, idx, f, &guard)
     }
 
     /// Shorthand: compute bucket index from `key` and delegate.
@@ -351,15 +378,7 @@ impl OptimisticPageMap {
         F: FnMut(u32) -> Option<R>,
     {
         let bucket = &self.buckets[idx];
-        if !bucket.try_lock() {
-            pt::note_wait_only();
-            loop {
-                std::hint::spin_loop();
-                if bucket.try_lock() {
-                    break;
-                }
-            }
-        }
+        bucket.lock();
         let frame_id = unsafe {
             let inlined = &*bucket.inlined.get();
             if let Some((k, v)) = inlined {
@@ -404,11 +423,7 @@ impl OptimisticPageMap {
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
-        let mut blocked = None;
-        while !bucket.try_lock() {
-            blocked.get_or_insert_with(pt::note_wait_only);
-            std::hint::spin_loop();
-        }
+        bucket.lock();
 
         unsafe {
             let inlined = &mut *bucket.inlined.get();
@@ -425,17 +440,26 @@ impl OptimisticPageMap {
                 return Err(v);
             }
             // Key not present — insert.
+            pt::light(1);
             if inlined.is_none() {
                 *inlined = Some((key, frame_id));
             } else {
                 let current = bucket.chain_head.load(Ordering::Acquire, &guard);
+                let new_node = {
+                    let _alloc = pt::time_phase(pt::Phase::Alloc);
+
+                    crate::page_access_profile::light(0); Owned::new(ChainNode {
+                        key,
+                        value: frame_id,
+                        next: Atomic::null(),
+                    })
+                };
+
                 #[cfg(feature="pt_page_access")]
-                SPACE_NODES.fetch_add(1,Ordering::Relaxed);
-                let new_node = Owned::new(ChainNode {
-                    key,
-                    value: frame_id,
-                    next: Atomic::null(),
-                });
+                {
+                    let _stats = pt::time_phase(pt::Phase::Other);
+                    SPACE_NODES.fetch_add(1, Ordering::Relaxed);
+                }
                 new_node.next.store(current, Ordering::Release);
                 bucket
                     .chain_head
@@ -461,15 +485,11 @@ impl OptimisticPageMap {
 
     // Updating an existing map entry is a mapping cost too.
     pub(crate) fn repair_at_bucket(&self, key: PageKey, frame_id: u32, bucket_idx: usize) {
-        let _mapping=pt::time_phase(pt::Phase::Mapping);
+        crate::page_access_profile::light(1); let _mapping=pt::time_phase(pt::Phase::Mapping);
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
-        let mut blocked = None;
-        while !bucket.try_lock() {
-            blocked.get_or_insert_with(pt::note_wait_only);
-            std::hint::spin_loop();
-        }
+        bucket.lock();
 
         unsafe {
             let inlined = &mut *bucket.inlined.get();
@@ -489,13 +509,21 @@ impl OptimisticPageMap {
                 *inlined = Some((key, frame_id));
             } else {
                 let current = bucket.chain_head.load(Ordering::Acquire, &guard);
+                let new_node = {
+                    let _alloc = pt::time_phase(pt::Phase::Alloc);
+
+                    crate::page_access_profile::light(0); Owned::new(ChainNode {
+                        key,
+                        value: frame_id,
+                        next: Atomic::null(),
+                    })
+                };
+
                 #[cfg(feature="pt_page_access")]
-                SPACE_NODES.fetch_add(1,Ordering::Relaxed);
-                let new_node = Owned::new(ChainNode {
-                    key,
-                    value: frame_id,
-                    next: Atomic::null(),
-                });
+                {
+                    let _stats = pt::time_phase(pt::Phase::Other);
+                    SPACE_NODES.fetch_add(1, Ordering::Relaxed);
+                }
                 new_node.next.store(current, Ordering::Release);
                 bucket
                     .chain_head
@@ -538,11 +566,7 @@ impl OptimisticPageMap {
         let idx = bucket_idx % self.num_buckets;
         let bucket = &self.buckets[idx];
         let guard = crossbeam_epoch::pin();
-        let mut blocked = None;
-        while !bucket.try_lock() {
-            blocked.get_or_insert_with(pt::note_wait_only);
-            std::hint::spin_loop();
-        }
+        bucket.lock();
 
         let result = unsafe {
             let inlined = &mut *bucket.inlined.get();
@@ -556,12 +580,16 @@ impl OptimisticPageMap {
                         bucket
                             .chain_head
                             .store(node.next.load(Ordering::Acquire, &guard), Ordering::Release);
-                        guard.defer_destroy(head);
+                        {
+                            let _retire =
+                                pt::time_phase(pt::Phase::Alloc);
+                            crate::page_access_profile::light(0); guard.defer_destroy(head);
+                        }
                     } else {
                         *inlined = None;
                     }
                     bucket.unlock();
-                    return Some(out);
+                    pt::light(1); return Some(out);
                 }
             }
             Self::remove_from_chain(&bucket.chain_head, key, &guard)
@@ -588,8 +616,12 @@ impl OptimisticPageMap {
                     Some(prev) => prev.store(next, Ordering::Release),
                     None => head.store(next, Ordering::Release),
                 }
-                guard.defer_destroy(current);
-                return Some(out);
+                {
+                    let _retire =
+                        pt::time_phase(pt::Phase::Alloc);
+                    crate::page_access_profile::light(0); guard.defer_destroy(current);
+                }
+                pt::light(1); return Some(out);
             }
             prev_ptr = Some(&node.next);
             current = node.next.load(Ordering::Acquire, guard);

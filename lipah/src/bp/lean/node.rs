@@ -73,7 +73,7 @@ pub fn value(p: &Page, i: usize) -> &[u8] {
     let (a, k, v) = entry(p, i);
     &p[a + k..a + k + v]
 }
-fn cmp(p: &Page, i: usize, k: &[u8]) -> Ordering {
+pub(super) fn cmp(p: &Page, i: usize, k: &[u8]) -> Ordering {
     let pre = prefix(p);
     let (off, len, _) = entry(p, i);
     if let Some(suffix) = k.strip_prefix(pre) {

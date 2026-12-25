@@ -630,10 +630,10 @@ impl InnerVal {
     }
 
     pub fn to_bytes(&self) -> [u8; 8] {
-        #[cfg(not(feature = "no_bp_hint"))]
-        let _hint_init = pt::time_phase(pt::Phase::Reference);
         let mut bytes = [0; 8];
         bytes[0..4].copy_from_slice(&self.page_id.to_be_bytes());
+        #[cfg(not(feature = "no_bp_hint"))]
+        let _encode_hint = pt::time_phase(pt::Phase::Reference);
         bytes[4..8].copy_from_slice(&self.frame_id.to_be_bytes());
         bytes
     }
@@ -870,7 +870,7 @@ fn fix_frame_id<T: EvictionPolicy>(
     #[cfg(not(feature = "no_bp_hint"))]
     {
         let _cost_referenceupdate = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
-        match this.try_upgrade(false) {
+crate::page_access_profile::light(2);         match this.try_upgrade(false) {
             Ok(mut write_guard) => {
                 let val = InnerVal::new_with_frame_id(
                     _new_frame_key.p_key().page_id,
@@ -1749,13 +1749,14 @@ impl<T: MemPool> FosterBtree<T> {
                 Ok(page) => {
                     #[cfg(feature = "stat")]
                     inc_shared_page_latch_failures(page.is_leaf(), attempts as usize);
-                    fix.finish(pt::PageId::native(page_key.p_key()), page.frame_id());
+                    fix.finish_node(pt::PageId::native(page_key.p_key()), || page.is_leaf());
                     return page;
                 }
                 Err(MemPoolStatus::FrameReadLatchGrantFailed)
                 | Err(MemPoolStatus::FrameWriteLatchGrantFailed) => {
 
                     let reason = pt::take_retry_reason();
+                    #[cfg(feature="light")] pt::restart5();
                     log_info!(
                         "Read latch grant failed for page: {}, attempts: {}",
                         page_key,
@@ -2004,7 +2005,7 @@ impl<T: MemPool> FosterBtree<T> {
                     // to avoid reading unnecessary pages from the disk.
                     return self.traverse_to_leaf_for_read_from(key, self.root_key);
                 }
-                let page = self.read_page(*hint);
+                let page = self.read_page(*hint); crate::page_access_profile::light(5);
                 let _hint_check=pt::time_phase(pt::Phase::Validate);
                 // Check if
                 // 1. The page is valid
@@ -2151,7 +2152,7 @@ impl<T: MemPool> FosterBtree<T> {
             if let Some(hint) = &_hint {
                 let mut attempts = 0;
                 loop {
-                    let page = self.read_page(*hint);
+                    let page = self.read_page(*hint); crate::page_access_profile::light(5);
                     let _hint_check=pt::time_phase(pt::Phase::Validate);
                     // Check if
                     // 1. The page is valid
@@ -2173,8 +2174,9 @@ impl<T: MemPool> FosterBtree<T> {
                                     return upgraded;
                                 }
                                 Err(page) => {
-                                    drop(page);
-                                    std::thread::sleep(Duration::from_nanos(
+                                    #[cfg(feature="light")]
+                                    if let Some(k)=page.page_key(){pt::upgrade5(pt::PageId::native(k));}
+                                    drop(page); #[cfg(feature="light")] let _lock=pt::wait(pt::Wait::Lock); std::thread::sleep(Duration::from_nanos(
                                         gen_truncated_randomized_exponential_backoff(attempts),
                                     ));
                                     attempts += 1;
@@ -2202,9 +2204,9 @@ impl<T: MemPool> FosterBtree<T> {
         match leaf_page.try_upgrade(true) {
             Ok(upgraded) => Ok(upgraded),
             Err(page) => {
-                drop(page);
-                #[cfg(feature = "stat")]
-                inc_exclusive_page_latch_failures(true);
+                #[cfg(feature="light")]
+                if let Some(k)=page.page_key(){pt::upgrade5(pt::PageId::native(k));}
+                drop(page); #[cfg(feature = "stat")] inc_exclusive_page_latch_failures(true);
                 Err(AccessMethodError::PageWriteLatchFailed)
             }
         }
@@ -2226,7 +2228,7 @@ impl<T: MemPool> FosterBtree<T> {
                         break leaf_page;
                     }
                     Err(AccessMethodError::PageWriteLatchFailed) => {
-                        std::thread::sleep(Duration::from_nanos(
+                        #[cfg(feature="light")] let _lock=pt::wait(pt::Wait::Lock); std::thread::sleep(Duration::from_nanos(
                             gen_truncated_randomized_exponential_backoff(attempts as usize),
                         ));
                         attempts += 1;
@@ -3200,7 +3202,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
         }
 
         let _validate = pt::time_phase(pt::Phase::Validate);
-        let sib_key = PageFrameKey::new_with_frame_id(self.btree.c_key, sib_page_id, sib_frame_id);
+        crate::page_access_profile::light(5); let sib_key = PageFrameKey::new_with_frame_id(self.btree.c_key, sib_page_id, sib_frame_id);
 
         // Only try if the page is in memory — avoid triggering disk I/O for a hint.
         if !self.btree.mem_pool.is_in_mem(sib_key) {
@@ -3247,7 +3249,7 @@ impl<T: MemPool> FosterBtreeCursor<T> {
         }
         let old_page = self.btree.read_page(old_key);
         if let Ok(mut write_guard) = old_page.try_upgrade(false) {
-            write_guard.set_sibling_address(next_page_id, next_frame_id);
+            crate::page_access_profile::light(2); write_guard.set_sibling_address(next_page_id, next_frame_id);
         }
     }
 

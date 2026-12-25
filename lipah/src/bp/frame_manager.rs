@@ -85,6 +85,7 @@ impl Default for FrameManagerOptions {
 /// Translator-agnostic core used by all buffer-pool variants.
 pub struct FrameManager<E: EvictionPolicy> {
     num_frames: usize,
+    gate: super::ClockGate,
     used_frames: AtomicUsize,
     clock_hand: AtomicUsize,
 
@@ -171,6 +172,7 @@ impl<E: EvictionPolicy> FrameManager<E> {
 
         Ok(Self {
             num_frames,
+            gate: Default::default(),
             used_frames: AtomicUsize::new(0),
             clock_hand: AtomicUsize::new(0),
             free_list,
@@ -280,18 +282,71 @@ impl<E: EvictionPolicy> FrameManager<E> {
 
     #[inline]
     pub fn try_get_read_guard(&self, idx: u32) -> Option<FrameReadGuard<E>> {
-        let idx = idx as usize;
-        FrameReadGuard::try_new(self.metas.get_ptr(idx), self.pages.get_ptr(idx))
+        self.resolve_read::<false>(idx)
+    }
+
+    #[inline]
+    pub(super) fn resolve_read<const SPLIT_LATCH: bool>(
+        &self,
+        idx: u32,
+    ) -> Option<FrameReadGuard<E>> {
+        let (meta,page) = {
+            let _addr=(
+                SPLIT_LATCH || cfg!(feature="lean_backend")
+            ).then(||
+                crate::page_access_profile::time_phase(
+                    crate::page_access_profile::Phase::Address
+                )
+            );
+
+            (
+                self.metas.get_ptr(idx as usize),
+                self.pages.get_ptr(idx as usize)
+            )
+        };
+
+        let _latch = SPLIT_LATCH.then(||
+            crate::page_access_profile::time_phase(
+                crate::page_access_profile::Phase::Latch
+            )
+        );
+
+        FrameReadGuard::try_new(meta, page)
     }
 
     #[inline]
     pub fn try_get_write_guard(&self, idx: u32, make_dirty: bool) -> Option<FrameWriteGuard<E>> {
-        let idx = idx as usize;
-        FrameWriteGuard::try_new(
-            self.metas.get_ptr(idx),
-            self.pages.get_ptr(idx),
-            make_dirty,
-        )
+        self.resolve_write::<false>(idx, make_dirty)
+    }
+
+    #[inline]
+    pub(super) fn resolve_write<const SPLIT_LATCH: bool>(
+        &self,
+        idx: u32,
+        make_dirty: bool,
+    ) -> Option<FrameWriteGuard<E>> {
+        let (meta,page) = {
+            let _addr=(
+                SPLIT_LATCH || cfg!(feature="lean_backend")
+            ).then(||
+                crate::page_access_profile::time_phase(
+                    crate::page_access_profile::Phase::Address
+                )
+            );
+
+            (
+                self.metas.get_ptr(idx as usize),
+                self.pages.get_ptr(idx as usize)
+            )
+        };
+
+        let _latch = SPLIT_LATCH.then(||
+            crate::page_access_profile::time_phase(
+                crate::page_access_profile::Phase::Latch
+            )
+        );
+
+        FrameWriteGuard::try_new(meta, page, make_dirty)
     }
 
     /// Check if a frame is likely free (no key set, not latched). This is a
@@ -322,7 +377,7 @@ impl<E: EvictionPolicy> FrameManager<E> {
     /// Pop from the free-list hint, latch, validate the frame is actually
     /// empty. Skips latch failures and stale entries silently.
     pub fn choose_victim(&self) -> Option<FrameWriteGuard<E>> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
         while let Ok(idx) = self.free_list.pop() {
             if let Some(guard) = self.try_get_write_guard(idx, false) {
                 if guard.page_key().is_none() {
@@ -363,6 +418,17 @@ impl<E: EvictionPolicy> FrameManager<E> {
     // Eviction
     // ------------------------------------------------------------------
 
+    pub(super) fn clock_turn(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        self.gate.enter(self.num_frames, || {
+            // Unpublished split reservations can exhaust a small pool.
+            if cfg!(feature="lean_backend") && self.free_list.is_empty() {
+                self.num_frames
+            } else {
+                self.used_frames()
+            }
+        })
+    }
+
     /// Called by callers when the BP may be near full. Triggers a clock-scan
     /// eviction batch when used frames exceed 95% of capacity. The `on_evict`
     /// hook is called for each (page_key, frame_idx) pair being freed so the
@@ -373,7 +439,7 @@ impl<E: EvictionPolicy> FrameManager<E> {
     {
         let used = self.used_frames.load(Ordering::Acquire);
         let ratio = used as f64 / self.num_frames as f64;
-        if ratio > 0.95 {
+        if let Some(_turn) = self.clock_turn() {
             log_warn!(
                 "[FrameMgr-EVICT] Used frames: {}/{} ({:.1}%). Evicting...",
                 used,
@@ -394,9 +460,9 @@ impl<E: EvictionPolicy> FrameManager<E> {
     where
         F: Fn(&PageKey, u32),
     {
-        let _cost_other = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Other);
+        let _cost_other = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
         let batch = std::cmp::min(self.num_frames, batch_size.max(1));
-        let max_iter = 2 * self.num_frames / batch;
+        let limit = 2 * self.num_frames;
 
         let mut clean_pages: Vec<(u32, *mut FrameMeta<E>)> = Vec::new();
         let mut dirty_pages: Vec<(u32, FrameReadGuard<E>)> = Vec::new();
@@ -405,18 +471,20 @@ impl<E: EvictionPolicy> FrameManager<E> {
         // ─── 1. Collect candidates via clock scan ──────────────────────
         let mut iters = 0;
         while clean_pages.len() + dirty_pages.len() < batch {
-            if iters > max_iter {
+            if iters >= limit {
                 if clean_pages.is_empty() && dirty_pages.is_empty() {
+                    crate::page_access_profile::batch_done(0);
                     return Err(MemPoolStatus::CannotEvictPage);
                 }
                 break;
             }
-            let start = self.fetch_add_clock_hand(batch);
-            for offset in 0..batch {
+            let take = (batch - clean_pages.len() - dirty_pages.len()).min(limit - iters);
+            let start = self.fetch_add_clock_hand(take);
+            for offset in 0..take {
                 let idx = ((start + offset) % self.num_frames) as u32;
                 self.classify_frame(idx, &mut clean_pages, &mut dirty_pages);
             }
-            iters += 1;
+            iters += take;
         }
 
         // ─── 2. Flush dirty pages under read latch ────────────────────
@@ -457,10 +525,10 @@ impl<E: EvictionPolicy> FrameManager<E> {
                 life(Life::Evict, ProfilePageId::native(pk), idx, 0);
                 on_evict(&pk, idx);
             }
-            let _cost_reclaim = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+            let _cost_reclaim = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
             {
                 #[cfg(feature="bp_predicache")]
-                let _reverse_ref = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Reference);
+                let _reverse_ref = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Mapping);
                 g.set_page_key(None);
             }
             g.evict_info().reset();
@@ -473,6 +541,7 @@ impl<E: EvictionPolicy> FrameManager<E> {
 
         // Always decrement (no-op for 0). Always return Ok if we got past the
         // collect phase — eviction failure surfaces via choose_victim later.
+        crate::page_access_profile::batch_done(freed);
         self.used_frames.fetch_sub(freed, Ordering::AcqRel);
         Ok(())
     }

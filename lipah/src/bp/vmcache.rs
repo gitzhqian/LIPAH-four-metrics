@@ -51,7 +51,7 @@ fn timed_payload(page: &Page) {
     {
         static PROBE: OnceLock<bool> = OnceLock::new();
         if pt::measuring() && *PROBE.get_or_init(|| std::env::var_os("LIPAH_VM_TOUCH").as_deref() != Some(std::ffi::OsStr::new("0"))) {
-            let _translation = pt::time_phase(pt::Phase::Translation);
+            let _translation = pt::time_phase(pt::Phase::Address);
             lipah_vm_payload_sample(page);
         }
     }
@@ -175,6 +175,7 @@ pub struct VMCachePool<
     const CONTAINER_BITS: usize = 4,
 > {
     num_frames: usize,
+    gate: super::ClockGate,
     used_frames: AtomicUsize,
     resident_set: ResidentPageSet,
     container_manager: Arc<ContainerManager>,
@@ -240,7 +241,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         assert!(i<Self::PAGE_ENTRIES);
         let block=i/Self::BLOCK;
         self.metas[block].get_or_init(||{
-            let _alloc = pt::time_phase(pt::Phase::Alloc);
+            crate::page_access_profile::light(0); let _alloc = pt::time_phase(pt::Phase::Alloc);
             let base=block*Self::BLOCK;
             let allocated=(base..(base+Self::BLOCK).min(Self::PAGE_ENTRIES))
                 .map(|n|UnsafeCell::new(FMeta::new(n as u32)))
@@ -271,6 +272,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
 
         Ok(VMCachePool {
             num_frames,
+            gate: Default::default(),
             used_frames: AtomicUsize::new(0),
             resident_set: ResidentPageSet::new(num_frames as u64),
             container_manager,
@@ -286,7 +288,6 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
 
     // This function will write the victim page to disk if it is dirty, and set the dirty bit to false.
     fn write_victim_to_disk_if_dirty_w(&self, victim: &FWGuard) -> Result<(), MemPoolStatus> {
-        let _dirty72 = pt::time_phase(pt::Phase::Move);
         if let Some(key) = victim.page_key() {
             if victim
                 .dirty()
@@ -304,7 +305,6 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
 
     // This function will write the victim page to disk if it is dirty, and set the dirty bit to false.
     fn write_victim_to_disk_if_dirty_r(&self, victim: &FRGuard) -> Result<(), MemPoolStatus> {
-        let _dirty72 = pt::time_phase(pt::Phase::Move);
         if let Some(key) = victim.page_key() {
             // Compare and swap is_dirty because we don't want to write the page if it is already written by another thread.
             if victim
@@ -331,6 +331,8 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
                 page_offset,
                 Self::PAGE_ENTRIES
             );
+            let _release =
+                pt::time_phase(pt::Phase::Alloc);
             let ret = unsafe {
                 madvise(
                     (self.pages.ptr as *mut u8).add(self.page_key_to_offset(&page_key) * PAGE_SIZE)
@@ -343,6 +345,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
                 eprintln!("madvise failed: {}", std::io::Error::last_os_error());
                 Err(MemPoolStatus::MemoryAllocationError("madvise failed"))
             } else {
+                pt::light(9);
                 Ok(())
             }
         } else {
@@ -353,7 +356,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
     fn ensure_free_pages(&self) -> Result<(), MemPoolStatus> {
         let used_frames = self.used_frames.load(Ordering::Acquire);
         let used_percent = used_frames as f64 / self.num_frames as f64;
-        if used_percent > 0.95 {
+        if let Some(_clock_turn) = self.gate.enter(self.num_frames, || self.used_frames.load(Ordering::Acquire)) {
             log_warn!(
                 "[EVICT] Used frames: {}/{}({}). Evicting pages...",
                 used_frames,
@@ -373,7 +376,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
     }
 
     fn evict_batch(&self) -> Result<(), MemPoolStatus> {
-        let _migration = pt::time_phase(pt::Phase::Move);
+        let _migration = pt::time_phase(pt::Phase::Common);
         // Rule1. We need a read-latch of the frame when writing the page to disk.
         // Rule2. We need a write-latch of the frame when removing the page from the page-table because the OS will
         // zero out the page when we remove it from the page-table and we need to make sure that no one else
@@ -423,22 +426,26 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         scratch: &mut EvictionScratchSpace,
         batch: usize,
     ) -> Result<(), MemPoolStatus> {
-        let max_iter = 2 * self.resident_set.len() / batch;
+        let _scan =
+            pt::time_phase(pt::Phase::Common);
+        let limit = 2 * self.resident_set.len();
         let (clean, dirty) = (&mut scratch.clean_pages, &mut scratch.dirty_pages);
 
         let mut iters = 0;
         while clean.len() + dirty.len() < batch {
-            if iters > max_iter {
+            if iters >= limit {
                 if clean.is_empty() && dirty.is_empty() {
+                    crate::page_access_profile::batch_done(0);
                     return Err(MemPoolStatus::CannotEvictPage);
                 }
                 break;
             }
 
-            for i in self.resident_set.clock_batch_iter(batch) {
+            let take = (batch - clean.len() - dirty.len()).min(limit - iters);
+            for i in self.resident_set.clock_batch_iter(take) {
                 self.classify_frame(i as usize, clean, dirty);
             }
-            iters += 1;
+            iters += take;
         }
         Ok(())
     }
@@ -464,12 +471,12 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
             return;
         }
 
-        let _move72 = pt::time_phase(pt::Phase::Move);
+        let _move72 = pt::time_phase(pt::Phase::Common);
         let is_dirty = meta.is_dirty.load(Ordering::Acquire);
         if is_dirty {
             // Try read‑latch on dirty page
             if let Some(g) =
-                { let _reclaim_latch = pt::time_phase(pt::Phase::Alloc); FRGuard::try_new(meta_ptr, unsafe { self.pages.ptr.add(index) }) }
+                { let _reclaim_latch = pt::time_phase(pt::Phase::Latch); FRGuard::try_new(meta_ptr, unsafe { self.pages.ptr.add(index) }) }
             {
                 if g.page_key().is_some() {
                     dirty.push((index, g));
@@ -494,9 +501,9 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         clean_pages: &mut Vec<(usize, *mut FMeta)>,
         to_evict: &mut Vec<(usize, FWGuard)>,
     ) {
-        let _move72 = pt::time_phase(pt::Phase::Move);
+        let _move72 = pt::time_phase(pt::Phase::Common);
         for (index, meta) in clean_pages.drain(..) {
-            if let Some(g) = { let _reclaim_latch = pt::time_phase(pt::Phase::Alloc); FWGuard::try_new(meta, unsafe { self.pages.ptr.add(index) }, false) } {
+            if let Some(g) = { let _reclaim_latch = pt::time_phase(pt::Phase::Latch); FWGuard::try_new(meta, unsafe { self.pages.ptr.add(index) }, false) } {
                 if g.page_key().is_none() {
                     continue;
                 }
@@ -512,14 +519,14 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         dirty_pages: &mut Vec<(usize, FRGuard)>,
         to_evict: &mut Vec<(usize, FWGuard)>,
     ) {
-        let _move72 = pt::time_phase(pt::Phase::Move);
+        let _move72 = pt::time_phase(pt::Phase::Common);
         for (index, g) in dirty_pages.drain(..) {
             // We already checked that the page key is not None for dirty pages
             // in classify_frame, so we can skip the check here.
             // if g.page_key().is_none() {
             //     continue;
             // }
-            if let Ok(gw) = { let _reclaim_latch = pt::time_phase(pt::Phase::Alloc); g.try_upgrade(false) } {
+            if let Ok(gw) = { let _reclaim_latch = pt::time_phase(pt::Phase::Latch); g.try_upgrade(false) } {
                 to_evict.push((index, gw));
             }
         }
@@ -542,12 +549,13 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
                 "madvise failed: {}",
                 std::io::Error::last_os_error()
             );
+            pt::light(9);
         }
     }
 
     /// Reset frame metadata and recycle indices.
     fn finalize_eviction(&self, to_evict: &mut Vec<(usize, FWGuard)>) {
-        let _cost_reclaim = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+        let _cost_reclaim = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
         let mut freed = 0;
         for (index, g) in to_evict.drain(..) {
             freed += 1;
@@ -556,12 +564,13 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
             let page = g.page_key();
             g.set_page_key(None);
             g.evict_info().reset();
-            { let _unlink = pt::time_phase(pt::Phase::Other); assert!(self.resident_set.remove(index as u64)); }
+            { let _unlink = pt::time_phase(pt::Phase::Common); assert!(self.resident_set.remove(index as u64)); pt::light(36); }
             #[cfg(feature = "pt_page_access")]
             if let Some(pk) = page {
                 life(Life::Evict, ProfilePageId::native(pk), index as u32, 0);
             }
         }
+        crate::page_access_profile::batch_done(freed);
         self.used_frames.fetch_sub(freed, Ordering::AcqRel);
     }
 }
@@ -589,7 +598,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
     }
 
     fn create_new_page_for_write(&self, c_key: ContainerKey) -> Result<FWGuard, MemPoolStatus> {
-        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+        let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
         self.stats.inc_new_page();
 
         self.ensure_free_pages()?;
@@ -614,10 +623,10 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         };
         guard.set_id(page_key.page_id); // Initialize the page with the page id
         guard.set_page_key(Some(page_key)); // Set the frame key to the new page key
-        { let _dirty72 = pt::time_phase(pt::Phase::Move); guard.dirty().store(true, Ordering::Release); }
+        guard.dirty().store(true, Ordering::Release);
         guard.evict_info().reset();
         let page_offset = self.page_key_to_offset(&page_key);
-        { let _resident = pt::time_phase(pt::Phase::Other); self.resident_set.insert(page_offset as u64); }
+        { let _resident = pt::time_phase(pt::Phase::Common); self.resident_set.insert(page_offset as u64); pt::light(35); }
         self.used_frames.fetch_add(1, Ordering::AcqRel);
         #[cfg(feature = "pt_page_access")]
         life(Life::Create, ProfilePageId::native(page_key), page_offset as u32, 0);
@@ -647,7 +656,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
 
     fn get_page_for_write(&self, key: PageFrameKey) -> Result<FWGuard, MemPoolStatus> {
         let _other = pt::time_phase(pt::Phase::Other);
-        let address = pt::time_phase(pt::Phase::Translation);
+        let address = pt::time_phase(pt::Phase::Address);
         let page_offset = self.page_key_to_offset(&key.p_key());
         assert!(
             page_offset < Self::PAGE_ENTRIES,
@@ -660,12 +669,12 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         let meta = unsafe { &*meta_ptr };
         let page: *mut Page = unsafe { self.pages.ptr.add(page_offset) };
         drop(address);
-        let latch = pt::time_phase(pt::Phase::Other);
+        let latch = pt::time_phase(pt::Phase::Latch);
         let mut guard = FWGuard::try_new(meta_ptr, page, true)
             .ok_or(MemPoolStatus::FrameWriteLatchGrantFailed)?;
 
         drop(latch);
-        let validation = pt::time_phase(pt::Phase::Translation);
+        let validation = pt::time_phase(pt::Phase::Address);
         let resident = guard.page_key();
         drop(validation);
         match resident {
@@ -679,20 +688,19 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
             None => {
                 // The page is not in memory. Load it from disk.
                 self.ensure_free_pages()?;
-                let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+                let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
 
                 let container = self.container_manager.get_container(key.p_key().c_key);
                 {
                     let _read_io = pt::time_phase(pt::Phase::Wait);
-                    container.read_page(key.p_key().page_id, &mut guard)
-                }
-                    .map(|()| {
+                    container.read_page(key.p_key().page_id, &mut guard) } .map(|()| {
+                        pt::light(53);
                         guard.set_page_key(Some(key.p_key()));
                         guard.evict_info().reset(); // Reset unmarks the page
                     })?;
 
                 timed_payload(guard.page());
-                { let _resident = pt::time_phase(pt::Phase::Other); self.resident_set.insert(page_offset as u64); }
+                { let _resident = pt::time_phase(pt::Phase::Common); self.resident_set.insert(page_offset as u64); pt::light(35); }
                 self.used_frames.fetch_add(1, Ordering::AcqRel);
                 #[cfg(feature = "pt_page_access")]
                 life(Life::Load, ProfilePageId::native(key.p_key()), page_offset as u32, 0);
@@ -705,7 +713,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
 
     fn get_page_for_read(&self, key: PageFrameKey) -> Result<FRGuard, MemPoolStatus> {
         let _cost_other = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Other);
-        let translation = pt::time_phase(pt::Phase::Translation);
+        let translation = pt::time_phase(pt::Phase::Address);
         let page_offset = self.page_key_to_offset(&key.p_key());
         assert!(
             page_offset < Self::PAGE_ENTRIES,
@@ -718,10 +726,10 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
         let meta = unsafe { &*meta_ptr };
         let page: *mut Page = unsafe { self.pages.ptr.add(page_offset) };
         drop(translation);
-        let latch = pt::time_phase(pt::Phase::Other);
+        let latch = pt::time_phase(pt::Phase::Latch);
         let guard = FRGuard::try_new(meta_ptr, page);
         drop(latch);
-        let translation = pt::time_phase(pt::Phase::Translation);
+        let translation = pt::time_phase(pt::Phase::Address);
         let resident_key = guard.as_ref().and_then(FRGuard::page_key);
         if let Some(resident_key) = resident_key {
             assert!(resident_key == key.p_key(), "Page key mismatch");
@@ -746,12 +754,12 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
             None => {
                 // We need to evict a page if the buffer pool is almost full.
                 self.ensure_free_pages()?;
-                let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Alloc);
+                let _cost_allocinit = crate::page_access_profile::time_phase(crate::page_access_profile::Phase::Common);
 
                 // The page is not in memory. Load it from disk.
                 // 1. First, we need to get a write guard on the page to be able to read the page into the frame.
                 // 2. Then, we covert the write guard to a read guard by downgrading it.
-                let upgrade = pt::time_phase(pt::Phase::Other);
+                let upgrade = pt::time_phase(pt::Phase::Latch);
                 let mut guard = guard
                     .try_upgrade(false)
                     .map_err(|_| {
@@ -764,14 +772,13 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
                 let container = self.container_manager.get_container(key.p_key().c_key);
                 {
                     let _read_io = pt::time_phase(pt::Phase::Wait);
-                    container.read_page(key.p_key().page_id, &mut guard)
-                }
-                    .map(|()| {
+                    container.read_page(key.p_key().page_id, &mut guard) } .map(|()| {
+                        pt::light(53);
                         guard.set_page_key(Some(key.p_key()));
                         guard.evict_info().reset();
                     })?;
                 timed_payload(guard.page());
-                { let _resident = pt::time_phase(pt::Phase::Other); self.resident_set.insert(page_offset as u64); }
+                { let _resident = pt::time_phase(pt::Phase::Common); self.resident_set.insert(page_offset as u64); pt::light(35); }
                 self.used_frames.fetch_add(1, Ordering::AcqRel);
                 #[cfg(feature = "pt_page_access")]
                 life(Life::Load, ProfilePageId::native(key.p_key()), page_offset as u32, 0);
@@ -907,7 +914,7 @@ impl<const IS_SMALL: bool, const EVICTION_BATCH_SIZE: usize, const CONTAINER_BIT
                 false,
             )
             .ok_or(MemPoolStatus::FrameWriteLatchGrantFailed)?;
-            { let _dirty72 = pt::time_phase(pt::Phase::Move); guard.dirty().store(false, Ordering::Release); }
+            guard.dirty().store(false, Ordering::Release);
         }
 
         Ok(())

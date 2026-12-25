@@ -26,7 +26,7 @@ if [[ ! -f "$src/ready" ]]; then
  rsync -a --exclude=target --exclude=__pycache__ "$repo/lipah" "$repo/build-cost7.sh" "$src/"
  bash "$repo/run-tpcc-unified.sh" --prepare-lean-source "$src" 16
  cd "$src"
- for entry in hash:bp_clock,no_bp_hint,no_tree_hint hash-spin:hash_spin calico:bp_array,no_bp_hint,no_tree_hint lipah:bp_clock predicache:bp_predicache,no_tree_hint vmcache:vmcache,no_tree_hint; do
+ for entry in hash:bp_clock,no_bp_hint,no_tree_hint calico:bp_array,no_bp_hint,no_tree_hint lipah:bp_clock predicache:bp_predicache,no_tree_hint vmcache:vmcache,no_tree_hint; do
    mode=${entry%%:*}
    (cd lipah; CARGO_TARGET_DIR="$src/target" cargo +nightly-2026-06-02 build --release --locked --features "16k_page,pt_profile_expand,pt_page_access,${entry#*:}" --bin tpcc_page_profile)
    mkdir -p "bin/$mode"
@@ -61,7 +61,7 @@ for w in "${scales[@]}"; do
  t=3; args=(--monitor-interval-s 20)
  if [[ $job == g1-off ]]; then t=$w; args=(--fixed-warehouse-per-thread); fi
  for ((r=1;r<=n;r++)); do
- for mode in hash hash-spin calico lipah predicache vmcache lean-swip; do
+ for mode in hash calico lipah predicache vmcache lean-swip; do
    loader=hash
    case $mode in lean-*) loader=lean-swip;; esac
    snap="$root/base-$loader-w$w"
